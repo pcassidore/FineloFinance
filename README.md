@@ -1,10 +1,32 @@
 # Finelo — Gestão financeira pessoal e do casal
 
+**Identidade escolhida — 01 Elo.** [Logotipos, ícones e paleta](identidade/elo/README.md). O símbolo representa a conexão entre as duas pessoas e seus objetivos financeiros.
+
 O casal escolheu **Finelo** para uso pessoal. A pesquisa anterior encontrou os domínios `finelo.com.br` e `finelo.com` registrados e outro aplicativo financeiro com esse nome nas duas lojas. Se o casal decidir publicar o aplicativo, retomar a pesquisa de domínios, Google Play, App Store e marcas no INPI antes de definir o nome comercial.
 
 Registro de continuidade do [histórico compartilhado](https://chatgpt.com/share/6b2d7e0b-3978-83ac-a481-530c34bfbedc), restrito ao aplicativo. A referência é a especificação funcional 1.0 com as escolhas do casal, a modelagem e as correções posteriores. Os valores dos exemplos são cenários de teste. Nenhum saldo pessoal foi cadastrado.
 
-**Ponto de retomada em 24/12/2026** — As [nove migrations](supabase/migrations) passaram no teste local com PGlite, 68 tabelas com RLS habilitada e quatro visões. O ambiente simula a identidade do Supabase. Próximo marco — validar em Supabase de desenvolvimento com Auth real e iniciar autenticação e navegação. Sem implantação remota.
+## Executar a versão web no Codespace
+
+Com Node.js 24 na raiz do repositório, execute `npm ci` e `npm run dev`. Abra a porta 3000 na aba **Ports** do Codespace, mantendo a visibilidade privada. Para produção local use `npm run build` e `npm start`.
+
+Sem configuração, o Finelo abre uma demonstração com dados fictícios. Use **Demonstração · Entrar** para ver o login e o cadastro. Contas, metas e lançamentos de teste ficam no armazenamento local deste navegador, na chave `finelo:demo:v1`. Use somente dados de exemplo.
+
+O painel mostra saldos de abertura mais fluxos realizados até o mês escolhido. Entradas e saídas representam dinheiro movimentado, incluindo pagamentos de fatura e excluindo transferências próprias. O saldo não desconta compromissos futuros. As metas exibem a posição atual independentemente do mês selecionado.
+
+## Conectar um ambiente de desenvolvimento
+
+Aplicar as [nove migrations](supabase/migrations) em ordem num projeto Supabase de teste vazio. Copiar `.env.example` para `.env.local`, preencher a URL e a chave publicável e reiniciar o servidor. Nunca colocar uma chave secreta ou de serviço no cliente. Configurar a URL de redirecionamento do Auth para a origem exata do aplicativo. No Codespace, usar a URL HTTPS da porta encaminhada.
+
+O primeiro login cria um perfil e, se necessário, um grupo. A interface abre o grupo mais antigo ao qual o perfil tem acesso. O convite do segundo integrante e a seleção entre grupos ainda não têm interface. Cadastro, login, confirmação e redefinição de senha aguardam validação com Supabase real. Os testes locais de PostgreSQL simulam o Auth.
+
+## Verificações
+
+- `npm test` executa as migrations e os cenários de banco no PGlite.
+- `npm run build` verifica a compilação e os tipos da aplicação.
+- Com a demonstração rodando, instale o Chromium com `npx playwright install chromium` e execute `npm run test:web` em outro terminal. Para usar Chrome já instalado, defina `CHROME_CHANNEL=chrome`. Para outra porta, defina `FINELO_URL` com a URL local de teste.
+
+## Referências
 
 1. [Requisitos e regras de negócio](REQUISITOS.md) reúne as escolhas e a evolução do escopo.
 2. [Plano do banco e testes de aceitação](BANCO-E-TESTES.md) preserva os nomes propostos, as lacunas e a sequência de implementação.
