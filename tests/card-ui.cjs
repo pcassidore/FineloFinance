@@ -20,13 +20,11 @@ const { chromium } = require("playwright"),
       };
       const field = (name) => p.locator("dialog[open] [name=" + name + "]");
       const file = async (raw) =>
-        p
-          .locator("dialog[open] input[type=file]")
-          .setInputFiles({
-            name: "Nubank_2026-05-12.ofx",
-            mimeType: "application/octet-stream",
-            buffer: Buffer.from(raw),
-          });
+        p.locator("dialog[open] input[type=file]").setInputFiles({
+          name: "Nubank_2026-05-12.ofx",
+          mimeType: "application/octet-stream",
+          buffer: Buffer.from(raw),
+        });
       const snap = () =>
         p.evaluate(() => JSON.parse(localStorage.getItem("finelo:demo:v1")));
       const check = async () =>
@@ -39,7 +37,7 @@ const { chromium } = require("playwright"),
       await check();
       await click("Fechar resumo");
       const raw =
-        "<OFX><CREDITCARDMSGSRSV1><CCSTMTRS><STMTTRN><DTPOSTED>20261008<TRNAMT>0.00<STMTTRN><DTPOSTED>20261008<TRNAMT>-32.55<FITID>ABC<MEMO>Loja 2/3";
+        "<OFX><CREDITCARDMSGSRSV1><CCSTMTRS><STMTTRN><DTPOSTED>20261008<TRNAMT>0.00<STMTTRN><DTPOSTED>20261008<TRNAMT>32.55<FITID>ABC<MEMO>Loja 2/3";
       await click("Importar extrato");
       await file(raw);
       await click("Fechar importação");
@@ -68,6 +66,42 @@ const { chromium } = require("playwright"),
       await p.getByText("Maior gasto individual", { exact: false }).waitFor();
       await check();
       await click("Fechar resumo");
+      const row = (name, amount, key) =>
+        "<STMTTRN><DTPOSTED>20261011<TRNAMT>" +
+        amount +
+        "<FITID>" +
+        key +
+        "<MEMO>" +
+        name;
+      const pay = row("Recebimento de pagamento", "-5.00", "pay");
+      await click("Importar fatura");
+      await file(
+        "<OFX><CCSTMTRS>" +
+          row("Mercado", "50.00", "m") +
+          row("Mercado", "-50.00", "r") +
+          pay +
+          pay,
+      );
+      await p.getByText(/Conf.*cartão, os valores/).click();
+      assert.equal(
+        await p.getByLabel("Tipo de Recebimento de pagamento").count(),
+        2,
+      );
+      await click("Importar selecionados");
+      await p.getByText("Compra estornada", { exact: false }).waitFor();
+      assert.equal(
+        await p.getByText(/Possível pagamento duplicado/).count(),
+        2,
+      );
+      assert.equal(
+        (await snap()).lines.filter((x) => x.kind === "payment").length,
+        2,
+      );
+      assert.equal((await snap()).entries.length, 48);
+      const totals = await p.locator(".flowStats b").allTextContents();
+      assert.ok(totals[0].includes("10,00"));
+      assert.ok(totals[1].includes("33,33"));
+      assert.ok(totals[2].includes("23,33"));
       await click("Importar fatura");
       await file(
         "<OFX><BANKACCTFROM><STMTTRN><DTPOSTED>20261008<TRNAMT>-10<FITID>XYZ<MEMO>PIX",
@@ -76,6 +110,43 @@ const { chromium } = require("playwright"),
       await p.getByText(/Banco sugerido/).waitFor();
       await click("Fechar");
       assert.equal((await snap()).entries.length, 48);
+      await p.evaluate(() => {
+        const d = JSON.parse(localStorage.getItem("finelo:demo:v1"));
+        const entry = d.entries[0];
+        d.entries = [
+          {
+            ...entry,
+            id: "s",
+            name: "Pix entre contas",
+            category: "Salário",
+            amount: -600000,
+          },
+          {
+            ...entry,
+            id: "a",
+            name: "Compra devolvida",
+            category: "Lazer",
+            amount: -10000,
+          },
+          { ...entry, id: "r", name: "Estorno", refund: "a", amount: 10000 },
+          {
+            ...entry,
+            id: "b",
+            name: "Feira local",
+            category: "Alimentação",
+            amount: -2500,
+          },
+        ];
+        localStorage.setItem("finelo:demo:v1", JSON.stringify(d));
+      });
+      await p.reload();
+      await click("Explorar demonstração");
+      await tab("Movimentações");
+      await p.locator(".summaryLink").click();
+      await p.getByText(/Maior gasto individual.*Feira local/).waitFor();
+      const accountTotals = await p.locator(".flowStats b").allTextContents();
+      assert.ok(accountTotals[0].includes("0,00"));
+      assert.ok(accountTotals[1].includes("6.025,00"));
       console.log(
         "OK",
         width,

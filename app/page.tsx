@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, useRef, type FormEvent } from "react";
+import { bankAnalysis } from "./reconciliation";
 import Couple from "./couple";
 import { Avatar, Profile, ThemeButton, useAppearance } from "./profile";
 import {
@@ -531,12 +532,13 @@ export default function Home() {
     )
     .sort((a, b) => b.date.localeCompare(a.date));
   const filtered = list;
+  const { net } = bankAnalysis(data.entries);
   const incoming = list.reduce(
-    (s, e) => s + (e.refund ? 0 : Math.max(e.amount, 0)),
+    (s, e) => s + Math.max(net.get(e.id) ?? e.amount, 0),
     0,
   );
   const outgoing = list.reduce(
-    (s, e) => s - (e.refund ? e.amount : Math.min(e.amount, 0)),
+    (s, e) => s - Math.min(net.get(e.id) ?? e.amount, 0),
     0,
   );
   const route: Route = (kind, batch) => {

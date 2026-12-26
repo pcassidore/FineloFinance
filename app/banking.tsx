@@ -1,3 +1,4 @@
+import { bankAnalysis, isSalary } from "./reconciliation";
 import { Review, icons, suggestion, keyFor } from "./review";
 import { detectBank } from "./classify";
 import { ImportPicker, type Route } from "./import-picker";
@@ -135,6 +136,7 @@ export function Banking(props: Props) {
     refund(base);
     open(which);
   }
+  const analysis = bankAnalysis(data.entries);
   const matching = data.entries
     .filter(
       (e) =>
@@ -320,6 +322,11 @@ export function Banking(props: Props) {
                     ? data.name
                     : owner(account(e.account)),
                 type: payment(e.name),
+                amount: analysis.net.get(e.id) ?? e.amount,
+                salary: isSalary(
+                  data.categories[data.parents?.[e.categoryId || ""] || ""] ||
+                    e.category,
+                ),
               }))}
           >
             <div className="net" key={month}>
@@ -359,9 +366,10 @@ export function Banking(props: Props) {
                 data.entries.find(
                   (x) => x.transfer === e.transfer && x.id !== e.id,
                 );
-              const refunded = data.entries
-                .filter((r) => r.refund === e.id)
-                .reduce((s, r) => s + r.amount, 0);
+              const refunded =
+                e.amount < 0
+                  ? (analysis.net.get(e.id) ?? e.amount) - e.amount
+                  : 0;
               return (
                 <article
                   className="movement enter"
@@ -404,7 +412,10 @@ export function Banking(props: Props) {
                       {e.portion ? " · Outra parte " + money(e.portion) : ""}
                     </small>
                     <small>
-                      {flows[typeOf(e)]} · {states[e.state || "posted"]}
+                      {analysis.refunds.has(e.id)
+                        ? "Estorno"
+                        : flows[typeOf(e)]}{" "}
+                      · {states[e.state || "posted"]}
                       {e.state === "planned" && e.date < dateKey()
                         ? " em atraso"
                         : ""}{" "}
@@ -422,6 +433,9 @@ export function Banking(props: Props) {
                             (g, i) => (g.id || String(i)) === e.project,
                           )?.name
                         : ""}
+                      {analysis.refunds.has(e.id) &&
+                        !analysis.matches.has(e.id) &&
+                        " · Compra não localizada"}
                       {refunded ? " · Estornado " + money(refunded) : ""}
                     </small>
                   </div>

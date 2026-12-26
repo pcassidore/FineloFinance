@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,16)
+ assert.equal(files.length,17)
  for(const file of files){
    console.log(file)
    await db.exec('begin;'+readFileSync(dir+file,'utf8')+';commit;')
@@ -211,6 +211,14 @@ try {
  const line=`select record_card_items('${g}','${cc}','[{"name":"OFX","source":"ofx:abc","date":"2026-10-08","amount":100,"position":2,"count":4,"parts":[{"position":1,"amount":100,"due":"2026-12-12"}]}]')`
  assert.equal(await value(line),1)
  await denied(line)
+ const expenseBefore=await value("select sum(net_expenses) from monthly_activity")
+ const paymentLine=source=>({name:"Recebimento de pagamento",credit:true,kind:"payment",date:"2026-10-10",amount:5000,source,parts:[{amount:5000,position:1,due:"2026-11-12"}]})
+ const repeated=`select record_card_items('${g}','${cc}','${JSON.stringify([paymentLine("pay"),paymentLine("pay#2")])}')`
+ assert.equal(await value(repeated),2)
+ await denied(repeated)
+ assert.equal(Number(await value(`select count(*) from card_purchases where card_id='${cc}' and line_kind='payment'`)),2)
+ assert.equal(await value("select sum(net_expenses) from monthly_activity"),expenseBefore)
+ console.log("OK pagamentos repetidos preservados sem alterar despesas")
  await login(b)
  await denied(bill,/no rows/)
  console.log('OK faturas, fechamento, vencimento, parcelas, duplicidade e titular')

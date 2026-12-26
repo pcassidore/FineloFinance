@@ -1,8 +1,10 @@
+import { isSalary } from "./reconciliation";
 import { useState } from "react";
 import { offset } from "./cycle";
 import { ArrowUpRight, ChevronRight, ArrowDownLeft } from "lucide-react";
 import { cluster } from "./classify";
 type Flow = {
+  salary?: boolean;
   amount: number;
   name: string;
   category: string;
@@ -30,12 +32,14 @@ export function Insights({
   month,
   money,
   card = false,
+  settlement,
   children,
 }: {
   rows: Flow[];
   month: string;
   money: (n: number) => string;
   card?: boolean;
+  settlement?: { total: number; payments: number };
   children: React.ReactNode;
 }) {
   const [details, show] = useState(false);
@@ -47,12 +51,12 @@ export function Insights({
   const income = now.reduce((s, x) => s + Math.max(0, x.amount), 0),
     spent = out(now),
     before = out(prior);
+  const eligible = (x: Flow) =>
+    x.amount < 0 && (card || (!x.salary && !isSalary(x.category)));
   const previous = prior
-    .filter((x) => x.amount < 0)
+    .filter(eligible)
     .sort((a, b) => a.amount - b.amount)[0];
-  const biggest = now
-    .filter((x) => x.amount < 0)
-    .sort((a, b) => a.amount - b.amount)[0];
+  const biggest = now.filter(eligible).sort((a, b) => a.amount - b.amount)[0];
   const category = (x: Flow) =>
     x.category === "Outros" ? cluster(x.name) || "Outros" : x.category;
   const rankings: [string, (x: Flow) => string][] = [
@@ -66,14 +70,14 @@ export function Insights({
         <div>
           <span>
             <ArrowDownLeft />
-            {card ? "Créditos" : "Entradas"}
+            {card ? "Pagamentos" : "Entradas"}
           </span>
-          <b>{money(income)}</b>
+          <b>{money(settlement?.payments ?? income)}</b>
         </div>
         <div>
           <span>
             <ArrowUpRight />
-            {card ? "Compras" : "Saídas"}
+            {card ? "Compras líquidas" : "Saídas"}
           </span>
           <b>{money(spent)}</b>
         </div>
@@ -86,7 +90,7 @@ export function Insights({
           <span>
             Resumo {card ? "da fatura" : "do mês"} <ChevronRight />
           </span>
-          <b>{money(card ? spent - income : income - spent)}</b>
+          <b>{money(settlement?.total ?? income - spent)}</b>
           <small>{details ? "Voltar à lista" : "Comparar gastos"}</small>
         </button>
       </div>
@@ -126,8 +130,8 @@ export function Insights({
             </button>
           </header>
           <p>
-            Saídas no período anterior ({last.split("-").reverse().join("/")}) ·{" "}
-            {money(before)}
+            Saídas líquidas no período anterior (
+            {last.split("-").reverse().join("/")}) · {money(before)}
           </p>
           <strong>
             {spent === before
@@ -145,7 +149,7 @@ export function Insights({
               {category(biggest)} · {biggest.type} · {biggest.owner}
             </p>
           ) : (
-            <p>Sem despesas neste período.</p>
+            <p>Sem gastos elegíveis neste período.</p>
           )}
           {previous && (
             <p>
@@ -154,8 +158,8 @@ export function Insights({
             </p>
           )}
           {rankings.map(([title, key]) => {
-            const a = group(now, key),
-              b = group(prior, key),
+            const a = group(now.filter(eligible), key),
+              b = group(prior.filter(eligible), key),
               max = Math.max(a[0]?.[1] || 0, b[0]?.[1] || 0, 1);
             return (
               <section key={title}>
@@ -187,9 +191,9 @@ export function Insights({
             );
           })}
           <p>
-            Comparação das saídas brutas nos mesmos filtros. Créditos aparecem
-            separadamente. Categorias ausentes e tipos de pagamento são
-            estimados pela descrição.
+            {card
+              ? "Os gastos descontam os estornos da compra original. O saldo da fatura considera os pagamentos e créditos no mês em que foram lançados."
+              : "Salário continua nos totais da conta, mas fica fora do ranking de gastos. Os estornos reduzem a despesa original e não contam como renda."}
           </p>
         </section>
       )}

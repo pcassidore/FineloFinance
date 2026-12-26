@@ -35,6 +35,8 @@ begin
  perform public.record_card_items(g,movement,'[{"name":"Compra","date":"2026-10-08","amount":300,"parts":[{"amount":150,"position":1,"due":"2026-11-12"},{"amount":150,"position":2,"due":"2026-12-12"}]}]');
  if not exists(select from public.card_invoices where card_id=movement and due_date='2026-11-12' and closing_date='2026-11-05') then raise exception 'invoice'; end if;
  if (select sum(amount) from public.installments where card_id=movement)<>3 then raise exception 'installments'; end if;
+ perform public.record_card_items(g,movement,'[{"name":"Recebimento de pagamento","date":"2026-10-18","source":"pay","kind":"payment","credit":true,"amount":150,"parts":[{"amount":150,"position":1,"due":"2026-11-12"}]},{"name":"Recebimento de pagamento","date":"2026-10-18","source":"pay#2","kind":"payment","credit":true,"amount":150,"parts":[{"amount":150,"position":1,"due":"2026-11-12"}]}]');
+ if (select count(*) from public.card_purchases where card_id=movement and line_kind='payment')<>2 then raise exception 'payments'; end if;
  perform public.invite_partner(g,b::text||'@example.invalid');
  perform set_config('request.jwt.claim.sub',b::text,true);
  insert into public.users values(b,'Test B');

@@ -410,6 +410,7 @@ export async function loadData(preferred?: string) {
       name: p.description,
       amount: cents(t.amount) * (p.is_credit ? 1 : -1),
       source: p.statement_key,
+      kind: p.line_kind,
       category: categories[p.category_id] || "Outros",
       position: p.reported_position || t.position,
       count: p.reported_count || p.installment_count,

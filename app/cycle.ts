@@ -1,3 +1,4 @@
+import type { CardKind } from "./reconciliation";
 export type Card = {
   id: string;
   name: string;
@@ -7,6 +8,7 @@ export type Card = {
   limit: number;
 };
 export type Line = {
+  kind?: CardKind;
   card: string;
   date: string;
   due: string;

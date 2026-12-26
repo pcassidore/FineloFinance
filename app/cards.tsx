@@ -1,3 +1,11 @@
+import {
+  kindOf,
+  labels,
+  classifyCard,
+  cardAnalysis,
+  occurrenceKeys,
+  type CardKind,
+} from "./reconciliation";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import { CreditCard, X, Plus } from "lucide-react";
 import { client, dateKey, type Data } from "./finance";
@@ -30,6 +38,7 @@ type Purchase = {
   amount: number;
   category: string;
   credit?: boolean;
+  kind?: CardKind;
   source?: string;
   position?: number;
   count?: number;
@@ -53,6 +62,7 @@ export function Cards(props: Props) {
   const rows = (data.lines || []).filter((l) =>
     visible.some((c) => c.id === l.card),
   );
+  const analysis = cardAnalysis(rows);
   const billed = rows
     .filter((l) => l.due.startsWith(month))
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -155,8 +165,15 @@ export function Cards(props: Props) {
             </div>
             <Insights
               card
+              settlement={{
+                payments: billed
+                  .filter((l) => kindOf(l) === "payment")
+                  .reduce((s, l) => s + l.amount, 0),
+                total: billed.reduce((s, l) => s - l.amount, 0),
+              }}
               rows={rows.map((l) => ({
                 ...l,
+                amount: analysis.net.get(l.id) ?? l.amount,
                 date: l.due,
                 owner: title(byId(l.card)!.owner),
                 type: l.count > 1 ? "Crédito parcelado" : "Crédito à vista",
@@ -166,6 +183,10 @@ export function Cards(props: Props) {
             >
               {!billed.length && <p>Sem compras nesta fatura.</p>}
               {billed.map((l) => {
+                const kind = kindOf(l);
+                const original = rows.find(
+                  (x) => x.id === analysis.matches.get(l.id),
+                );
                 const Icon = icons[l.category] || CreditCard;
                 return (
                   <article className="movement enter" key={l.id}>
@@ -175,18 +196,43 @@ export function Cards(props: Props) {
                     <div>
                       <strong>{l.name}</strong>
                       <small>
-                        {br(l.date)} · {byId(l.card)?.name} · {l.category}
+                        {br(l.date)} · {byId(l.card)?.name}{" "}
+                        {kind === "purchase" && " · " + l.category}
                       </small>
                       <small>
-                        {l.amount > 0
-                          ? "Crédito"
+                        {kind !== "purchase"
+                          ? labels[kind]
                           : l.count > 1
                             ? "Parcela " + l.position + "/" + l.count
                             : "À vista"}{" "}
                         · Vence em {br(l.due)}
                       </small>
+                      {analysis.repeated.has(l.id) && (
+                        <small>
+                          <strong>
+                            Possível pagamento duplicado · confira com o banco
+                          </strong>
+                        </small>
+                      )}
+                      {kind === "refund" && (
+                        <small>
+                          {original
+                            ? "Abate " +
+                              original.name +
+                              " · fatura de " +
+                              br(original.due)
+                            : "Crédito aplicado à fatura · compra não localizada"}
+                        </small>
+                      )}
+                      {kind === "purchase" && analysis.net.get(l.id) === 0 && (
+                        <small className="positive">
+                          Compra estornada · fora dos gastos
+                        </small>
+                      )}
                     </div>
-                    <b>{money(l.amount)}</b>
+                    <b className={l.amount > 0 ? "positive" : ""}>
+                      {money(l.amount)}
+                    </b>
                   </article>
                 );
               })}
@@ -249,46 +295,65 @@ function CardForm({
     [busy, save] = useState(false);
   const [skip, exclude] = useState<number[]>([]);
   const [categories, assign] = useState<Record<number, string>>({});
-  const [positive, invert] = useState(batch?.fmt !== "ofx");
+  const [kinds, setKinds] = useState<Record<number, CardKind>>({});
+  const nubank = /nubank|nu pagamentos/i.test(bank + " " + card?.name);
+  const sources = occurrenceKeys(batch?.rows.map((r) => r.source) || []);
   const [fixed, override] = useState("");
   const [confirmed, confirm] = useState(false);
   const existing = (data.lines || []).filter((l) => l.card === chosen);
   const preview =
     batch && card
       ? batch.rows.map((r, i) => {
-          const { position, count } = installment(r.name);
+          const kind =
+            kinds[i] ??
+            classifyCard(r.name, r.amount, nubank || batch.fmt !== "ofx");
+          const { position, count } =
+            kind === "purchase"
+              ? installment(r.name)
+              : { position: 1, count: 1 };
           const bill = fixed
             ? cycle(card, fixed)
             : invoice(card, r.date, position);
-          const value = positive ? -r.amount : r.amount;
-          const category = categories[i] ?? suggestion(data, r.name);
-          const payment =
-            /pagamento (recebido|de fatura|da fatura|efetuado)|pagto fatura|payment received/i.test(
-              r.name,
-            );
-          const duplicate =
-            existing.some((l) => l.source === r.source) ||
-            batch.rows.slice(0, i).some((x) => x.source === r.source);
+          const value = (kind === "purchase" ? -1 : 1) * Math.abs(r.amount);
+          const category =
+            kind === "purchase"
+              ? (categories[i] ?? suggestion(data, r.name))
+              : "";
+          const source = sources[i];
+          const duplicate = existing.some((l) => l.source === source);
           const possible = existing.some(
             (l) =>
               l.amount === value && l.due === bill.due && l.date === r.date,
           );
-          const reason = payment
-            ? "Pagamento de fatura · ignorado"
-            : duplicate
-              ? "Já importado"
-              : r.date > bill.closing
-                ? "Data após o fechamento"
+          const repeated =
+            kind === "payment" &&
+            (possible ||
+              batch.rows.some(
+                (other, j) =>
+                  j !== i &&
+                  r.date === other.date &&
+                  Math.abs(r.amount) === Math.abs(other.amount) &&
+                  (kinds[j] ??
+                    classifyCard(
+                      other.name,
+                      other.amount,
+                      nubank || batch.fmt !== "ofx",
+                    )) === "payment",
+              ));
+          const blocked = duplicate || r.date > bill.closing;
+          const reason = duplicate
+            ? "Linha já importada"
+            : blocked
+              ? "Data após o fechamento"
+              : repeated
+                ? "Possível pagamento duplicado · incluído para conferência"
                 : possible
                   ? "Possível duplicidade"
                   : "";
-          const blocked =
-            (!!reason && !possible) ||
-            payment ||
-            duplicate ||
-            r.date > bill.closing;
           return {
             ...r,
+            kind,
+            source,
             category,
             position,
             count,
@@ -299,7 +364,7 @@ function CardForm({
             included:
               !blocked &&
               !skip.includes(i) &&
-              (!possible || skip.includes(-i - 1)),
+              (!possible || kind !== "purchase" || skip.includes(-i - 1)),
           };
         })
       : [];
@@ -361,6 +426,7 @@ function CardForm({
             date: r.date,
             amount: Math.abs(r.value),
             credit: r.value > 0,
+            kind: r.kind,
             category: r.category,
             position: r.position,
             count: r.count,
@@ -396,6 +462,7 @@ function CardForm({
           card: chosen,
           name: item.name,
           date: item.date,
+          kind: item.kind || "purchase",
           amount: item.credit ? p.amount : -p.amount,
           category: data.categories[item.category] || "Outros",
           due: p.due,
@@ -536,20 +603,13 @@ function CardForm({
                 {batch.ignored > 0 && (
                   <p>{batch.ignored} linhas de PDF não reconhecidas.</p>
                 )}
-                <label>
-                  Como aparecem as compras?
-                  <select
-                    value={positive ? "positive" : "negative"}
-                    onChange={(ev) => {
-                      invert(ev.target.value === "positive");
-                      confirm(false);
-                      exclude([]);
-                    }}
-                  >
-                    <option value="negative">Valores negativos</option>
-                    <option value="positive">Valores positivos</option>
-                  </select>
-                </label>
+                <p>
+                  {nubank
+                    ? "Nubank · Compras positivas e créditos negativos no arquivo. "
+                    : ""}
+                  Confira o tipo de cada linha. Pagamentos repetidos são
+                  mantidos. O valor mostrado na revisão é o do arquivo.
+                </p>
                 <label>
                   Fatura de destino · opcional
                   <input
@@ -584,7 +644,7 @@ function CardForm({
                           }}
                         />
                         <span>
-                          {r.name} · {money(r.value)}
+                          {r.name} · {money(r.amount)}
                           <small>
                             {br(r.date)} · {r.position}/{r.count} · vence{" "}
                             {br(r.bill.due)}
@@ -593,15 +653,36 @@ function CardForm({
                         </span>
                       </label>
                       <select
-                        aria-label={"Categoria de " + r.name}
-                        value={r.category}
-                        onChange={(ev) =>
-                          assign({ ...categories, [i]: ev.target.value })
-                        }
+                        aria-label={"Tipo de " + r.name}
+                        disabled={r.reason === "Linha já importada"}
+                        value={r.kind}
+                        onChange={(ev) => {
+                          setKinds({
+                            ...kinds,
+                            [i]: ev.target.value as CardKind,
+                          });
+                          exclude(skip.filter((n) => n !== i && n !== -i - 1));
+                          confirm(false);
+                        }}
                       >
-                        <option value="">Outros</option>
-                        {options}
+                        {Object.entries(labels).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
                       </select>
+                      {r.kind === "purchase" && (
+                        <select
+                          aria-label={"Categoria de " + r.name}
+                          value={r.category}
+                          onChange={(ev) =>
+                            assign({ ...categories, [i]: ev.target.value })
+                          }
+                        >
+                          <option value="">Outros</option>
+                          {options}
+                        </select>
+                      )}
                     </div>
                   ))}
                 </div>
