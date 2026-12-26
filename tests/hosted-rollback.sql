@@ -1,0 +1,30 @@
+-- Teste transacional exclusivo para desenvolvimento. Execute o arquivo inteiro.
+begin;
+do $test$
+declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); g uuid; token uuid;
+begin
+ insert into auth.users(id,email,email_confirmed_at) select u,u::text||'@example.invalid',now() from unnest(array[a,b,c]) u;
+ set local role authenticated;
+ perform set_config('request.jwt.claim.sub',a::text,true);
+ insert into public.users values(a,'Test A');
+ g:=public.create_financial_group('Teste descartável');
+ insert into public.financial_accounts(group_id,name,kind) values(g,'Conta de teste','bank');
+ perform public.invite_partner(g,b::text||'@example.invalid');
+ perform set_config('request.jwt.claim.sub',b::text,true);
+ insert into public.users values(b,'Test B');
+ select invite_id into strict token from public.list_couple_invites();
+ if exists(select 1 from public.financial_accounts where group_id=g) then raise exception 'guest access'; end if;
+ perform public.respond_couple_invite(token,true);
+ if not exists(select 1 from public.financial_accounts where group_id=g) then raise exception 'no member access'; end if;
+ update public.financial_accounts set name='Outro' where group_id=g;
+ if found then raise exception 'member modified foreign account'; end if;
+ perform set_config('request.jwt.claim.sub',c::text,true);
+ if exists(select 1 from public.financial_accounts where group_id=g) then raise exception 'third party'; end if;
+ perform set_config('request.jwt.claim.sub',a::text,true);
+ perform public.revoke_group_member(g,b);
+ perform set_config('request.jwt.claim.sub',b::text,true);
+ if exists(select 1 from public.financial_accounts where group_id=g) then raise exception 'revoked'; end if;
+ reset role;
+end $test$;
+select 'ok' as smoke_test;
+rollback;

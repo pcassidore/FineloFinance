@@ -16,9 +16,11 @@ O painel mostra saldos de abertura mais fluxos realizados até o mês escolhido.
 
 ## Conectar um ambiente de desenvolvimento
 
-Aplicar as [dez migrations](supabase/migrations) em ordem num projeto Supabase de teste vazio. Se 001 a 009 já estiverem aplicadas, executar apenas 010. Copiar `.env.example` para `.env.local`, preencher a URL e a chave publicável e reiniciar o servidor. Nunca colocar uma chave secreta ou de serviço no cliente. Habilitar autenticação por e-mail e senha e exigir confirmação do e-mail. Configurar a URL de redirecionamento do Auth para a origem exata do aplicativo. No Codespace, usar a URL HTTPS da porta encaminhada.
+O projeto de desenvolvimento Finelo em São Paulo já recebeu as [onze migrations](supabase/migrations). Não reaplicar os arquivos no mesmo banco. O histórico remoto usa versões automáticas e nomes finelo_001_core a finelo_011_access_boundaries. Conferir o histórico antes de usar a CLI para novas migrations. Em um banco novo, executar os arquivos em ordem.
 
-O primeiro login cria um perfil e, se necessário, um grupo. Cadastro, login, confirmação e redefinição de senha aguardam validação com Supabase real. Os testes locais de PostgreSQL simulam o Auth.
+Para cada ambiente, preencher `.env.local` conforme `.env.example` com a URL e a chave publicável, reiniciar o servidor e refazer o build de produção. Não versionar credenciais. Nunca usar a chave de serviço no cliente. Em Auth, manter a confirmação de e-mail habilitada e cadastrar os endereços exatos de redirecionamento. Para uso local, abrir http://localhost:3000. No Codespace, usar a origem HTTPS da porta encaminhada.
+
+O primeiro login cria um perfil e, se necessário, um grupo. O serviço real respondeu ao teste de rejeição de credenciais fictícias. A confirmação por e-mail, o login bem-sucedido e a recuperação de senha requerem validação com uma conta real.
 
 ## Convidar outra pessoa
 
@@ -49,7 +51,7 @@ O casal quer saber quanto pode gastar até o próximo recebimento, quais comprom
 
 | Etapa | Escopo recuperado |
 |---|---|
-| Fundação local | Nove migrations PostgreSQL, catálogos iniciais, políticas de acesso e testes entre usuários. [Execução e limitações](BANCO-E-TESTES.md). |
+| Fundação | Onze migrations PostgreSQL, catálogos iniciais, políticas de acesso e testes entre usuários. [Execução e limitações](BANCO-E-TESTES.md). |
 | Primeira versão funcional | Autenticação, grupo do casal, navegação, contas, saldos, categorias, lançamentos manuais e CSV/OFX, transferências, cartões, parcelas, faturas futuras, painel, orçamento mensal, salários e reajustes, extras, projeções de 13º e férias, projetos e metas básicos. |
 | Evolução | Folha avançada, automação e conciliação do FGTS, projetos avançados, calendário, relatórios completos, alertas, simuladores e testes de integrações. |
 | Futuro | Theo, análises preditivas, Open Finance em produção se viável e possível comercialização. |

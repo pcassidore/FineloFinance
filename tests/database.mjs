@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,10)
+ assert.equal(files.length,11)
  for(const file of files){
    console.log(file)
    await db.exec('begin;'+readFileSync(dir+file,'utf8')+';commit;')
@@ -74,7 +74,9 @@ try {
  assert.equal((await sql(inbox)).length,0)
  await denied(respond(invitation))
  await denied(invite,/Acesso negado/)
- await denied(`select accept_group_invitation('${g}')`)
+ await denied(`select finance_private.accept_group_invitation('${g}')`)
+ await denied('select * from finance_private.couple_invitations')
+ assert.equal(await value("select count(*)::int from pg_proc where pronamespace='public'::regnamespace and prosecdef"),0)
  await denied(`insert into group_members(group_id,user_id) values ('${g}',auth.uid())`)
  await denied(`insert into financial_accounts(group_id,name,kind) values ('${g}','X','bank')`)
  await login(b)

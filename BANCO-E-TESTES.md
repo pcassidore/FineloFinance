@@ -1,5 +1,13 @@
 # Plano técnico para retomada
 
+## Verificação no Supabase em 25/12/2026
+
+O ambiente de desenvolvimento em São Paulo recebeu 001 a 011. A 011 mantém a API de grupos no esquema público com funções invocadoras. A execução privilegiada fica em finance_private. As políticas separam leitura do grupo e escrita pelo responsável. O banco contém 68 tabelas públicas com RLS e quatro visões.
+
+O [teste transacional](tests/hosted-rollback.sql) foi executado no banco hospedado. Com identidades temporárias, confirmou leitura somente após aceitar, edição negada a outro membro, bloqueio de terceiro e perda de acesso após revogação. O rollback foi confirmado. O teste simula a identidade dentro do PostgreSQL e não substitui a validação de uma sessão do Auth. Execute o arquivo completo apenas em ambiente de desenvolvimento.
+
+O verificador de segurança não retornou alertas após a 011. O de desempenho indicou chaves estrangeiras sem índices de apoio e índices ainda sem uso. Avaliar esses índices com consultas representativas antes de ampliar o uso.
+
 ## Arquitetura de referência da conversa
 
 Next.js e TypeScript na web, Recharts sugerido para gráficos. React Native com Expo no Android e iOS. Uma API Node.js centraliza cálculos, integrações e regras financeiras para as três plataformas. PostgreSQL no Supabase, Supabase Auth e políticas de segurança por linha (RLS). Nomes técnicos em inglês e interface em português.
