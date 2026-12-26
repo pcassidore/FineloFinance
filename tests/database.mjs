@@ -16,15 +16,16 @@ try {
  create role anon;
  create role authenticated;
  create schema auth;
- create table auth.users(id uuid primary key);
+ create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
  insert into auth.users values ('${a}'),('${b}'),('${c}');
+ update auth.users set email=id::text||'@example.org',email_confirmed_at=now();
  create function auth.uid() returns uuid language sql stable as $$
  select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
  grant usage on schema auth to authenticated,anon;
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,9)
+ assert.equal(files.length,10)
  for(const file of files){
    console.log(file)
    await db.exec('begin;'+readFileSync(dir+file,'utf8')+';commit;')
@@ -42,13 +43,50 @@ try {
  const add=(table,fields,data)=>insert(table,'group_id,'+fields,`'${g}',`+data)
  assert.equal(await value('select count(*)::int from investment_products'),8)
  const account=await add('financial_accounts','name,kind',"'Conta','bank'")
- await db.exec(`insert into group_invitations(group_id,recipient) values ('${g}','${b}')`)
+ const invite=`select invite_partner('${g}',' ${b}@EXAMPLE.ORG ')`
+ const inbox='select invite_id from list_couple_invites()'
+ const respond=(id,allow=true)=>`select respond_couple_invite('${id}',${allow})`
+ await denied(`select invite_partner('${g}','${a}@example.org')`,/inválido/)
+ await denied(`insert into group_invitations(group_id,recipient) values ('${g}','${b}')`)
+ await sql(invite)
+ const cancelled=await value(inbox)
+ await denied(respond(cancelled))
+ await sql(respond(cancelled,false))
+ await sql(invite)
+ const expired=await value(inbox)
+ await db.exec("reset role; update finance_private.couple_invitations set expires_at=now()-interval '1 day'")
+ await login(b)
+ await denied(respond(expired))
+ await login(a)
+ await sql(invite)
+ const declined=await value(inbox)
+ await db.exec(`reset role; update auth.users set email_confirmed_at=null where id='${b}'`)
+ await login(b)
+ assert.equal((await sql(inbox)).length,0)
+ await denied(respond(declined))
+ await db.exec(`reset role; update auth.users set email_confirmed_at=now() where id='${b}'`)
+ await login(b)
+ await sql(respond(declined,false))
+ await login(a)
+ await sql(invite)
+ const invitation=await value(inbox)
  await login(c)
+ assert.equal((await sql(inbox)).length,0)
+ await denied(respond(invitation))
+ await denied(invite,/Acesso negado/)
  await denied(`select accept_group_invitation('${g}')`)
  await denied(`insert into group_members(group_id,user_id) values ('${g}',auth.uid())`)
  await denied(`insert into financial_accounts(group_id,name,kind) values ('${g}','X','bank')`)
  await login(b)
- await sql(`select accept_group_invitation('${g}')`)
+ await denied(respond(cancelled))
+ assert.equal(await value(inbox),invitation)
+ assert.equal(await value(respond(invitation)),g)
+ await denied(respond(invitation))
+ await denied(invite,/Acesso negado/)
+ await login(a)
+ await denied(invite,/Grupo completo/)
+ await login(b)
+ console.log('OK convite, expiração, e-mail confirmado, recusa, cancelamento e uso único')
  assert.equal(await value('select count(*)::int from users'),2)
  assert.equal(await value('select count(*)::int from financial_accounts'),1)
  assert.equal((await sql('delete from financial_accounts returning id')).length,0)
