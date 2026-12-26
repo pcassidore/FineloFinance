@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, useRef, type FormEvent } from "react";
+import Couple from "./couple";
 import {
   LayoutDashboard,
   ArrowLeftRight,
@@ -38,8 +39,8 @@ import {
   type Data,
 } from "./finance";
 
-const sections = ["Visão geral", "Movimentações", "Contas", "Metas"];
-const icons = [LayoutDashboard, ArrowLeftRight, Wallet, Target];
+const sections = ["Visão geral", "Movimentações", "Contas", "Metas", "Casal"];
+const icons = [LayoutDashboard, ArrowLeftRight, Wallet, Target, Users];
 const monthName = (key: string) =>
   new Date(key + "-01T12:00:00")
     .toLocaleDateString("pt-BR", { month: "long", year: "numeric" })
@@ -208,11 +209,16 @@ export default function Home() {
     setData(preview);
     setBusy(false);
   }
-  async function reload() {
+  const version = useRef(0);
+  async function reload(group?: string) {
+    const request = ++version.current;
     try {
-      setData(await loadData());
+      const loaded = await loadData(group);
+      if (request !== version.current) return;
+      setData(loaded);
       setNotice("");
     } catch {
+      if (request !== version.current) return;
       setData(null);
       setNotice(
         "Não foi possível abrir o grupo. Confira a conexão e as migrations do Supabase.",
@@ -231,6 +237,10 @@ export default function Home() {
       data: { subscription },
     } = client.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT") {
+        version.current++;
+        setModal("");
+        navigate(0);
+        setMode("login");
         setData(null);
         setBusy(false);
       } else if (event === "PASSWORD_RECOVERY") {
@@ -239,13 +249,32 @@ export default function Home() {
         setMode("reset");
         setBusy(false);
       } else if (event === "INITIAL_SESSION") {
-        if (session && !recovery.current && !window.location.hash.includes("type=recovery"))
-          setTimeout(() => { if (!recovery.current) void reload(); }, 0);
+        if (
+          session &&
+          !recovery.current &&
+          !window.location.hash.includes("type=recovery")
+        )
+          setTimeout(() => {
+            if (!recovery.current) void reload();
+          }, 0);
         else setBusy(false);
       }
     });
     return () => subscription.unsubscribe();
   }, []);
+  useEffect(() => {
+    if (!data || data.user === "demo") return;
+    const refresh = () => {
+      if (document.visibilityState === "visible" && !saving && !modal)
+        void reload(data.group);
+    };
+    const timer = setInterval(refresh, 60000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [data?.group, data?.user, saving, modal]);
   useEffect(() => {
     if (modal) dialog.current?.showModal();
     else dialog.current?.close();
@@ -507,15 +536,13 @@ export default function Home() {
             { id, owner: data.user, name, opening: amount, date: today },
           ];
         else {
-          const { error } = await client!
-            .from("financial_accounts")
-            .insert({
-              group_id,
-              name,
-              kind: "bank",
-              opening_balance: amount / 100,
-              opening_date: today,
-            });
+          const { error } = await client!.from("financial_accounts").insert({
+            group_id,
+            name,
+            kind: "bank",
+            opening_balance: amount / 100,
+            opening_date: today,
+          });
           if (error) throw error;
         }
       } else if (modal === "Meta") {
@@ -550,20 +577,18 @@ export default function Home() {
             ...data.entries,
           ];
         else {
-          const { error } = await client!
-            .from("transactions")
-            .insert({
-              group_id,
-              account_id: account,
-              description: name,
-              amount: amount / 100,
-              kind: income ? "income" : "expense",
-              category_id: category || null,
-              paid_on: date,
-              competence: date,
-              state: "posted",
-              shared,
-            });
+          const { error } = await client!.from("transactions").insert({
+            group_id,
+            account_id: account,
+            description: name,
+            amount: amount / 100,
+            kind: income ? "income" : "expense",
+            category_id: category || null,
+            paid_on: date,
+            competence: date,
+            state: "posted",
+            shared,
+          });
           if (error) throw error;
         }
         setMonth(date.slice(0, 7));
@@ -675,6 +700,15 @@ export default function Home() {
           <div className="greeting">
             Olá, <strong>{data.name.split(" ")[0]}</strong>
           </div>
+          {!isDemo && (
+            <button className="demo" onClick={() => navigate(4)}>
+              <Users />
+              {data.spaces?.find((g) => g.id === data.group)?.created_by ===
+              data.user
+                ? "Meu grupo"
+                : "Grupo do casal"}
+            </button>
+          )}
           {isDemo && (
             <button className="demo" onClick={exit}>
               Demonstração · Entrar <ArrowRight />
@@ -691,7 +725,7 @@ export default function Home() {
         <div className="content">
           <div className="heading">
             <h1>{sections[tab]}</h1>
-            {tab !== 3 && (
+            {tab < 3 && (
               <div className="month">
                 <button
                   aria-label="Mês anterior"
@@ -709,25 +743,27 @@ export default function Home() {
                 </button>
               </div>
             )}
-            <button
-              className="primary"
-              onClick={() =>
-                open(
-                  tab === 3
-                    ? "Meta"
-                    : tab === 2 || !own.length
-                      ? "Conta"
-                      : "Lançamento",
-                )
-              }
-            >
-              <Plus />
-              {tab === 3
-                ? "Nova meta"
-                : tab === 2 || !own.length
-                  ? "Nova conta"
-                  : "Novo lançamento"}
-            </button>
+            {tab !== 4 && (
+              <button
+                className="primary"
+                onClick={() =>
+                  open(
+                    tab === 3
+                      ? "Meta"
+                      : tab === 2 || !own.length
+                        ? "Conta"
+                        : "Lançamento",
+                  )
+                }
+              >
+                <Plus />
+                {tab === 3
+                  ? "Nova meta"
+                  : tab === 2 || !own.length
+                    ? "Nova conta"
+                    : "Novo lançamento"}
+              </button>
+            )}
           </div>
           {notice && !modal && <p role="status">{notice}</p>}
           {tab === 0 && (
@@ -756,6 +792,14 @@ export default function Home() {
                 {goals}
               </div>
             </>
+          )}
+          {tab === 4 && (
+            <Couple
+              key={data.group}
+              data={data}
+              refresh={reload}
+              login={exit}
+            />
           )}
           {tab === 3 && goals}
           {tab === 2 && (

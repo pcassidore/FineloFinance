@@ -1,0 +1,44 @@
+.couple {
+  display: grid;
+  gap: 18px;
+  max-width: 720px;
+  overflow-wrap: anywhere;
+}
+.couple .row small {
+  width: auto;
+  display: block;
+}
+.couple label {
+  margin-top: 12px;
+}
+.couple p {
+  max-width: 66ch;
+  margin: 12px 0;
+}
+.couple p svg {
+  vertical-align: middle;
+  color: var(--green);
+}
+.couple .danger,
+.couple [role="alert"] {
+  color: #aa382a;
+}
+.couple .primary {
+  justify-self: start;
+}
+.couple .row button {
+  max-width: 124px;
+}
+.couple select {
+  max-width: 100%;
+}
+.couple .panel,
+.couple form,
+.couple label {
+  min-width: 0;
+}
+@media (max-width: 960px) {
+  aside.visible {
+    overflow-y: auto;
+  }
+}

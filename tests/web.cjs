@@ -55,6 +55,13 @@ const { chromium } = require("playwright"),
       await p.locator("[name=amount]").fill("500");
       await btn("Salvar").click();
       await p.getByText("Viagem", { exact: true }).waitFor();
+      if (width < 961) await btn("Menu").click();
+      await btn("Casal").click();
+      await p.getByText("Finanças a dois").waitFor();
+      assert.equal(await p.evaluate(() => document.body.scrollWidth),width);
+      assert.equal(await p.locator('input[type="email"]').count(),0);
+      await p.locator(".couple").getByRole("button").click();
+      await btn("Entrar").waitFor();
       assert.deepEqual(errors, []);
       console.log("OK", width);
       await p.close();

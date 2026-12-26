@@ -21,6 +21,7 @@ export type Entry = {
 };
 export type Goal = { name: string; target: number; current: number };
 export type Data = {
+  spaces?: { id: string; name: string; created_by: string }[];
   group: string;
   user: string;
   name: string;
@@ -125,7 +126,7 @@ export function sample(): Data {
   };
 }
 const cents = (n: number) => Math.round(n * 100);
-export async function loadData() {
+export async function loadData(preferred?: string) {
   const db = client!;
   const {
     data: { user },
@@ -150,16 +151,23 @@ export async function loadData() {
   }
   const groups = await db
     .from("financial_groups")
-    .select("id")
+    .select("id,name,created_by")
     .order("created_at");
   if (groups.error) throw groups.error;
-  let group = groups.data[0]?.id;
+  const key = "finelo:space:" + user.id;
+  const prior = preferred || localStorage.getItem(key);
+  let group = groups.data.find((g) => g.id === prior)?.id || groups.data[0]?.id;
   if (!group) {
     const result = await db.rpc("create_financial_group", {
       group_name: "Minhas finanças",
     });
     if (result.error) throw result.error;
     group = result.data;
+    groups.data.push({
+      id: group,
+      name: "Minhas finanças",
+      created_by: user.id,
+    });
   }
   async function rows(table: string) {
     const result: any[] = [];
@@ -238,7 +246,9 @@ export async function loadData() {
         100,
     ),
   }));
+  localStorage.setItem(key, group);
   return {
+    spaces: groups.data,
     group,
     user: user.id,
     name,
