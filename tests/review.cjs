@@ -39,13 +39,11 @@ const { chromium } = require("playwright"),
       await click("Explorar demonstração");
       await tab("Movimentações");
       await click("Importar extrato");
-      await p
-        .locator("dialog[open] input[type=file]")
-        .setInputFiles({
-          name: "extrato.pdf",
-          mimeType: "application/pdf",
-          buffer: pdf,
-        });
+      await p.locator("dialog[open] input[type=file]").setInputFiles({
+        name: "extrato.pdf",
+        mimeType: "application/pdf",
+        buffer: pdf,
+      });
       await p
         .getByText(/Banco sugerido|PDF sem|Não encontrei|worker|invalid/i)
         .first()
@@ -84,6 +82,55 @@ const { chromium } = require("playwright"),
       await click("Confirmar exclusão");
       await p.locator("dialog[open]").waitFor({ state: "hidden" });
       assert.equal((await data()).entries.length, 48);
+      // Add a refund outside the visible month, like an imported purchase refunded later.
+      await p.evaluate(() => {
+        const d = JSON.parse(localStorage.getItem("finelo:demo:v1"));
+        const purchase = d.entries.find((e) => e.amount < 0);
+        const another = d.entries.find(
+          (e) => e.id !== purchase.id && e.amount < 0,
+        );
+        purchase.origin = another.origin = "import";
+        d.entries.push({
+          ...purchase,
+          id: "refund",
+          name: "Estorno externo",
+          origin: "manual",
+          amount: 10,
+          date: "2099-01-01",
+          refund: purchase.id,
+          account: "1",
+        });
+        localStorage.setItem("finelo:demo:v1", JSON.stringify(d));
+      });
+      await p.reload();
+      await click("Explorar demonstração");
+      await tab("Movimentações");
+      await click("Só importados");
+      await click("Mover para conta");
+      await p.getByText(/O estorno fora da seleção/).waitFor();
+      await p.getByLabel("Conta de destino").selectOption("2");
+      await click("Confirmar mudança");
+      await p.locator("dialog[open]").waitFor({ state: "hidden" });
+      const moved = await data();
+      assert.equal(moved.entries.at(-1).account, "1");
+      assert.equal(
+        moved.entries.find((x) => x.id === moved.entries.at(-1).refund).account,
+        "2",
+      );
+      await click("Só importados");
+      await click("Excluir selecionados");
+      assert.equal(await btn("Confirmar exclusão").isDisabled(), true);
+      await p.getByLabel(/Manter as despesas/).check();
+      await click("Confirmar exclusão");
+      await p.locator("dialog[open]").waitFor({ state: "hidden" });
+      assert.equal((await data()).entries.length, 48);
+      await click("Só importados");
+      await click("Excluir selecionados");
+      assert.equal(await btn("Confirmar exclusão").isDisabled(), true);
+      await p.getByLabel(/Excluir também os estornos/).check();
+      await click("Confirmar exclusão de 2 registros");
+      await p.locator("dialog[open]").waitFor({ state: "hidden" });
+      assert.equal((await data()).entries.length, 46);
       await tab("Metas");
       await click("Nova meta");
       await field("name").fill("Férias");

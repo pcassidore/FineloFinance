@@ -45,6 +45,7 @@ export function Review({
   done: (d: Data) => Promise<void>;
   money: (n: number) => string;
 }) {
+  const [decision, decide] = useState("");
   const [action, show] = useState(""),
     [destination, move] = useState(""),
     [busy, wait] = useState(false),
@@ -60,14 +61,38 @@ export function Review({
   const guesses = selected.filter(
     (e) => !e.categoryId && e.origin === "import" && suggestion(data, e.name),
   );
-  const review = action === "Categorizar" ? guesses : selected;
+  const selectedIds = new Set(selected.map(keyFor));
+  const linked = data.entries.filter(
+    (e) => e.refund && selectedIds.has(e.refund) && !selectedIds.has(e.id),
+  );
+  const parents = new Set(linked.map((e) => e.refund));
+  const needsChoice = action === "Excluir" && linked.length > 0;
+  const include = needsChoice && decision === "include";
+  const review =
+    action === "Categorizar"
+      ? guesses
+      : needsChoice && decision === "keep"
+        ? selected.filter((e) => !parents.has(e.id))
+        : selected;
+  const blocked = (needsChoice && !decision) || !review.length;
+  function describe(e: Entry) {
+    return [
+      e.date.split("-").reverse().join("/"),
+      owned.find((a) => a.id === e.account)?.name,
+      e.name,
+      money(e.amount),
+    ].join(" · ");
+  }
+
   const hasTransfer = selected.some((e) => e.transfer);
   useEffect(() => {
     if (action) dialog.current?.showModal();
     else dialog.current?.close();
     warn("");
+    decide("");
   }, [action]);
   async function apply() {
+    if (busy || blocked) return;
     wait(true);
     warn("");
     const pairs = review.flatMap((e) => (e.transfer ? [e.transfer] : []));
@@ -79,7 +104,8 @@ export function Review({
           )
         : null;
     const dest = action === "Mover" ? destination : null;
-    const keys = new Set(review.map(keyFor));
+    const extra = include ? linked.map((e) => e.id) : [];
+    const keys = new Set([...review.map(keyFor), ...extra]);
     const next = structuredClone(data);
     try {
       if (!review.length || (action === "Mover" && !dest))
@@ -103,28 +129,49 @@ export function Review({
         )
       )
         throw Error("A conta de destino já contém um desses lançamentos.");
-      if (
-        action === "Excluir" &&
-        data.entries.some(
-          (e) => e.refund && keys.has(e.refund) && !keys.has(e.id),
-        )
-      )
-        throw Error(
-          "Selecione também os estornos vinculados ou exclua-os antes.",
-        );
       if (data.user !== "demo") {
-        const { error } = await client!.rpc("review_month", {
-          g: data.group,
-          period: month,
-          ids,
-          pairs,
-          destination: dest,
-          suggestions,
-        });
-        if (error)
+        const args = { g: data.group, period: month, ids, pairs };
+        const { error } =
+          action === "Excluir"
+            ? await client!.rpc("delete_reviewed_month", {
+                ...args,
+                linked: extra,
+              })
+            : await client!.rpc("review_month", {
+                ...args,
+                destination: dest,
+                suggestions,
+              });
+        if (error) {
+          if (error.code === "23505")
+            throw Error(
+              "A conta de destino já contém um lançamento com o mesmo identificador.",
+            );
+          if (
+            error.message.includes("estorno") ||
+            error.message.includes("Estorno")
+          )
+            throw Error(
+              "Os estornos vinculados mudaram. Atualize o extrato e confira a seleção.",
+            );
+          if (error.code === "23503")
+            throw Error(
+              "Um lançamento tem vínculos pendentes. Confira os registros associados antes de excluir.",
+            );
+          if (error.code === "42501")
+            throw Error(
+              "Confira se todos os lançamentos pertencem à sua conta.",
+            );
+          if (error.code === "P0001")
+            throw Error(
+              error.message + " Atualize o extrato e tente novamente.",
+            );
           throw Error(
-            "Não foi possível concluir. Verifique vínculos, duplicidades e permissões. Nenhuma alteração parcial foi salva.",
+            "Operação não concluída (" +
+              (error.code || "conexão") +
+              "). Atualize o extrato antes de tentar novamente.",
           );
+        }
       }
       next.entries = next.entries.flatMap((e) => {
         if (!keys.has(keyFor(e))) return [e];
@@ -215,7 +262,51 @@ export function Review({
           <h2>
             {action} · {month.split("-").reverse().join("/")}
           </h2>
-          <strong>{review.length} movimentações</strong>
+          <strong>
+            {review.length + (include ? linked.length : 0)} movimentações
+          </strong>
+          {action === "Mover" && linked.length > 0 && (
+            <p>
+              O estorno fora da seleção permanecerá na conta e na data
+              originais. O vínculo com a despesa será mantido.
+            </p>
+          )}
+          {needsChoice && (
+            <div className="linkedRefunds">
+              <strong>Estornos fora da seleção ({linked.length})</strong>
+              {linked.map((r) => (
+                <div key={r.id}>
+                  <p>
+                    Despesa ·{" "}
+                    {describe(selected.find((x) => x.id === r.refund)!)}
+                  </p>
+                  <p>Estorno · {describe(r)}</p>
+                </div>
+              ))}
+              {selected.length > parents.size && (
+                <label className="check">
+                  <input
+                    type="radio"
+                    name="refundChoice"
+                    checked={decision === "keep"}
+                    onChange={() => decide("keep")}
+                  />
+                  Manter as despesas vinculadas e seus estornos. Excluir somente
+                  os demais ({selected.length - parents.size}).
+                </label>
+              )}
+              <label className="check">
+                <input
+                  type="radio"
+                  name="refundChoice"
+                  checked={include}
+                  onChange={() => decide("include")}
+                />
+                Excluir também os estornos listados acima, inclusive os de
+                outros meses.
+              </label>
+            </div>
+          )}
           {action === "Excluir" && (
             <p>
               Esta ação é permanente. Os comprovantes e rateios vinculados serão
@@ -257,13 +348,17 @@ export function Review({
           {error && <span role="alert">{error}</span>}
           <button
             className={action === "Excluir" ? "primary destructive" : "primary"}
-            disabled={busy}
+            disabled={busy || blocked}
           >
-            {action === "Excluir"
-              ? "Confirmar exclusão"
-              : action === "Mover"
-                ? "Confirmar mudança"
-                : "Aplicar sugestões"}
+            {include
+              ? "Confirmar exclusão de " +
+                (review.length + linked.length) +
+                " registros"
+              : action === "Excluir"
+                ? "Confirmar exclusão"
+                : action === "Mover"
+                  ? "Confirmar mudança"
+                  : "Aplicar sugestões"}
           </button>
           <button type="button" disabled={busy} onClick={() => show("")}>
             Cancelar

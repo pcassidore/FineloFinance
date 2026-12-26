@@ -1,7 +1,7 @@
 -- Teste transacional exclusivo para desenvolvimento. Execute o arquivo inteiro.
 begin;
 do $test$
-declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); g uuid; token uuid; bank uuid; movement uuid;
+declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); g uuid; token uuid; bank uuid; movement uuid; dest uuid; batch_ids uuid[]; refund uuid;
 begin
  insert into auth.users(id,email,email_confirmed_at) select u,u::text||'@example.invalid',now() from unnest(array[a,b,c]) u;
  set local role authenticated;
@@ -15,7 +15,18 @@ begin
  if not exists(select from public.transactions where id=movement and amount=12.5) then raise exception 'movement'; end if;
  perform public.import_statement(g,bank,'csv','test',jsonb_build_array(jsonb_build_object('date',current_date,'name','Crédito','amount',2500,'source','test')));
  if (select sum(amount) from public.transactions where account_id=bank)<>37.5 then raise exception 'import'; end if;
- perform public.review_month(g,to_char(current_date,'YYYY-MM'),array[movement],'{}',null,null);
+ insert into public.financial_accounts(group_id,name,kind) values(g,'Destino','bank') returning id into dest;
+ insert into public.transactions(group_id,account_id,description,kind,state,amount,competence,paid_on)
+ select g,bank,'Teste '||i,'expense','posted',10,current_date,current_date from generate_series(1,71) i;
+ select array_agg(id) into batch_ids from public.transactions where group_id=g and kind='expense';
+ if cardinality(batch_ids)<>72 then raise exception 'size'; end if;
+ insert into public.transactions(group_id,account_id,description,kind,state,amount,competence,paid_on,reimburses_id)
+ values(g,dest,'Estorno','refund','posted',5,current_date+32,current_date+32,movement) returning id into refund;
+ perform public.review_month(g,to_char(current_date,'YYYY-MM'),batch_ids,'{}',dest,null);
+ if (select count(*) from public.transactions where id=any(batch_ids) and account_id=dest)<>72
+ or not exists(select from public.transactions where id=refund and account_id=dest and reimburses_id=movement and paid_on=current_date+32) then raise exception 'linked move'; end if;
+ perform public.delete_reviewed_month(g,to_char(current_date,'YYYY-MM'),batch_ids,'{}',array[refund]);
+ if exists(select from public.transactions where id=any(batch_ids) or id=refund) then raise exception 'linked deletion'; end if;
  if exists(select from public.transactions where id=movement) then raise exception 'review'; end if;
  movement:=public.save_goal(g,null,'Teste',100,current_date,'[]');
  perform public.save_goal(g,movement,'Teste',1100,current_date,jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'name','Tarefa')));

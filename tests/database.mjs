@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,14)
+ assert.equal(files.length,15)
  for(const file of files){
    console.log(file)
    await db.exec('begin;'+readFileSync(dir+file,'utf8')+';commit;')
@@ -156,7 +156,23 @@ try {
  await login(b)
  await denied(saveMovement(purchaseId,45),/Lançamento indisponível/)
  await login(a)
- for(const id of [refundId,purchaseId])await sql(saveMovement(id,0,'expense',null,true))
+ const dest=await add('financial_accounts','name,kind',"'Destino','bank'")
+ await sql(`update transactions set paid_on=(date_trunc('month',current_date)+interval '1 month')::date where id='${refundId}'`)
+ const args=`'${g}',to_char(current_date,'YYYY-MM'),array['${purchaseId}']::uuid[],'{}'`
+ await sql(`select review_month(${args},'${dest}',null)`)
+ assert.equal(await value(`select account_id from transactions where id='${purchaseId}'`),dest)
+ assert.equal(await value(`select account_id from transactions where id='${refundId}'`),account)
+ const removeLinked=`select delete_reviewed_month(${args},array['${refundId}']::uuid[])`
+ await denied(`select delete_reviewed_month(${args},'{}')`,/fora da seleção/)
+ await denied(removeLinked.replace(refundId,tx),/Estornos alterados/)
+ await denied(removeLinked.replace("to_char(current_date,'YYYY-MM')","'1999-01'"),/Período/)
+ await login(b)
+ await denied(removeLinked,/Estornos alterados/)
+ await login(a)
+ assert.equal(Number(await value(`select count(*) from transactions where id in ('${purchaseId}','${refundId}')`)),2)
+ await sql(removeLinked)
+ assert.equal(Number(await value(`select count(*) from transactions where id in ('${purchaseId}','${refundId}')`)),0)
+ console.log('OK mudança de conta e exclusão explícita de estorno de outro mês')
  const statement=`select import_statement('${g}','${account}','csv','file','[{"name":"Crédito","amount":1050,"date":"2026-01-02","source":"csv:test"}]')`
  assert.equal(await value(statement),1)
  await denied(statement)
