@@ -42,6 +42,7 @@ import {
 import { Banking } from "./banking";
 import "./banking.css";
 
+import { GoalForm } from "./goals";
 const sections = [
   "Visão geral",
   "Movimentações",
@@ -207,7 +208,7 @@ export default function Home() {
     [menu, setMenu] = useState(false);
   const [modal, setModal] = useState(""),
     [statement, setStatement] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [goalIndex, selectGoal] = useState(-1);
   const recovery = useRef(false);
   const today = dateKey();
   function demo() {
@@ -286,10 +287,7 @@ export default function Home() {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [data?.group, data?.user, saving, modal]);
-  useEffect(() => {
-    if (modal === "Meta") dialog.current?.showModal();
-    else dialog.current?.close();
-  }, [modal]);
+
   function navigate(i: number) {
     setTab(i);
     setMenu(false);
@@ -525,44 +523,9 @@ export default function Home() {
     0,
   );
   function open(which: string) {
+    selectGoal(-1);
     setNotice("");
     setModal(which);
-  }
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!data) return;
-    const form = new FormData(event.currentTarget);
-    const get = (s: string) => String(form.get(s) || "").trim();
-    const name = get("name"),
-      amount = Math.round(Number(get("amount").replace(",", ".")) * 100);
-    if (!name || !Number.isSafeInteger(amount) || amount <= 0) {
-      setNotice("Confira o nome e o valor informado.");
-      return;
-    }
-    setSaving(true);
-    setNotice("");
-    const next = { ...data },
-      group_id = data.group;
-    try {
-      if (isDemo)
-        next.goals = [...data.goals, { name, target: amount, current: 0 }];
-      else {
-        const { error } = await client!
-          .from("projects")
-          .insert({ group_id, name, kind: "custom", target: amount / 100 });
-        if (error) throw error;
-      }
-      if (isDemo) {
-        localStorage.setItem(storage, JSON.stringify(next));
-        setData(next);
-      } else await reload();
-      bump((v) => v + 1);
-      setModal("");
-    } catch {
-      setNotice("Não foi possível salvar. Confira a conexão e os dados.");
-    } finally {
-      setSaving(false);
-    }
   }
   const goals = (
     <section className="panel goals">
@@ -589,7 +552,16 @@ export default function Home() {
             </i>
             <div>
               <header>
-                <strong>{g.name}</strong>
+                <button
+                  className="link goalName"
+                  type="button"
+                  onClick={() => {
+                    selectGoal(i);
+                    setModal("Meta");
+                  }}
+                >
+                  {g.name}
+                </button>
                 <strong>{pct}%</strong>
               </header>
               <div className="track">
@@ -600,6 +572,14 @@ export default function Home() {
               </div>
               <small>
                 {money(g.current)} de {money(g.target)}
+                {g.deadline &&
+                  " · Até " + g.deadline.split("-").reverse().join("/")}
+                {!!g.tasks?.length &&
+                  " · " +
+                    g.tasks.filter((t) => t.completed).length +
+                    "/" +
+                    g.tasks.length +
+                    " tarefas"}
               </small>
             </div>
           </div>
@@ -896,34 +876,22 @@ export default function Home() {
           )}
         </div>
       </main>
-      <dialog ref={dialog} onCancel={() => setModal("")} aria-label={modal}>
-        {modal === "Meta" && (
-          <form onSubmit={save}>
-            <header>
-              <h2>Nova meta</h2>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setModal("")}
-              >
-                <X />
-              </button>
-            </header>
-            <label>
-              Nome
-              <input name="name" required maxLength={90} />
-            </label>
-            <label>
-              Valor da meta (R$)
-              <input name="amount" inputMode="decimal" required />
-            </label>
-            {notice && <span role="status">{notice}</span>}
-            <button className="primary" disabled={saving}>
-              {saving ? "Salvando…" : "Salvar"}
-            </button>
-          </form>
-        )}
-      </dialog>
+      {modal === "Meta" && (
+        <GoalForm
+          data={data}
+          money={money}
+          index={goalIndex}
+          close={() => setModal("")}
+          done={async (next) => {
+            if (isDemo) {
+              localStorage.setItem(storage, JSON.stringify(next));
+              setData(next);
+            } else await reload(data.group);
+            bump((v) => v + 1);
+            setModal("");
+          }}
+        />
+      )}
     </div>
   );
 }

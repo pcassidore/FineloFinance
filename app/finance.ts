@@ -38,7 +38,16 @@ export type Entry = {
   due?: string;
   competence?: string;
 };
+export type Task = {
+  id: string;
+  name: string;
+  due?: string;
+  completed?: string;
+};
 export type Goal = {
+  deadline?: string;
+  tasks?: Task[];
+  history?: { before: number; after: number; at: string }[];
   id?: string;
   owner?: string;
   name: string;
@@ -256,6 +265,7 @@ export async function loadData(preferred?: string) {
     links,
     attachments,
     splits,
+    tasks,
   ] = await Promise.all(
     [
       "financial_accounts",
@@ -269,6 +279,7 @@ export async function loadData(preferred?: string) {
       "project_transactions",
       "transaction_attachments",
       "transaction_splits",
+      "project_milestones",
     ].map(rows),
   );
   const members = await db
@@ -357,6 +368,17 @@ export async function loadData(preferred?: string) {
     name: p.name,
     id: p.id,
     owner: p.owner_id,
+    deadline: p.deadline || "",
+    history: p.target_history || [],
+    tasks: tasks
+      .filter((t) => t.project_id === p.id)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((t) => ({
+        id: t.id,
+        name: t.name,
+        due: t.deadline || "",
+        completed: t.completed_on || "",
+      })),
     target: cents(p.target),
     current: Math.round(
       (cents(p.target) *

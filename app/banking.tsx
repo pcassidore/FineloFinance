@@ -1,3 +1,7 @@
+import { Review, icons, suggestion, keyFor } from "./review";
+import { detectBank } from "./classify";
+import { readPDF } from "./pdf-statement";
+import { Wallet } from "lucide-react";
 import { useState, useRef, useEffect, type FormEvent } from "react";
 import {
   Landmark,
@@ -110,6 +114,11 @@ export function Banking(props: Props) {
     [status, filter] = useState(""),
     [type, flow] = useState(""),
     [scope, view] = useState("");
+  const [checked, setChecked] = useState<string[]>([]);
+  useEffect(
+    () => setChecked([]),
+    [query, status, type, scope, month, statement],
+  );
   const owner = (a?: Account) =>
     a?.owner === data.user
       ? "Você"
@@ -304,17 +313,28 @@ export function Banking(props: Props) {
               </span>
             )}
           </div>
+          <Review
+            {...{ data, list, month, checked, money }}
+            set={setChecked}
+            done={props.done}
+          />
           {!list.length && (
             <p>Nenhuma movimentação encontrada neste período e filtros.</p>
           )}
           {list.map((e) => {
             const a = account(e.account),
               can = a?.owner === data.user && !e.locked;
-            const Icon = e.internal
-              ? ArrowLeftRight
-              : e.amount > 0
-                ? ArrowDownLeft
-                : ArrowUpRight;
+            const guessed =
+              !e.categoryId && e.origin === "import"
+                ? suggestion(data, e.name)
+                : "";
+            const Icon =
+              icons[data.categories[guessed] || e.category] ||
+              (e.internal
+                ? ArrowLeftRight
+                : e.amount > 0
+                  ? ArrowDownLeft
+                  : ArrowUpRight);
             const pair =
               e.transfer &&
               data.entries.find(
@@ -332,7 +352,28 @@ export function Banking(props: Props) {
                   <Icon />
                 </i>
                 <div>
-                  <strong>{e.name}</strong>
+                  <div className="checkName">
+                    {can && (
+                      <input
+                        type="checkbox"
+                        aria-label={"Selecionar " + e.name}
+                        checked={checked.includes(keyFor(e))}
+                        onChange={(ev) =>
+                          setChecked(
+                            ev.target.checked
+                              ? [...checked, keyFor(e)]
+                              : checked.filter((k) => k !== keyFor(e)),
+                          )
+                        }
+                      />
+                    )}
+                    <strong>{e.name}</strong>
+                  </div>
+                  {guessed && (
+                    <small className="positive">
+                      Sugestão · {data.categories[guessed]}
+                    </small>
+                  )}
                   <small>
                     {br(e.date)} · {a && label(a)}{" "}
                     {pair
@@ -488,7 +529,9 @@ function Editor({
   const [skip, exclude] = useState<number[]>([]);
   const [bank, setBank] = useState(a?.bank || ""),
     [category, setCategory] = useState(
-      e?.categoryId || original?.categoryId || e?.category || "",
+      e?.categoryId ||
+        original?.categoryId ||
+        (demo && e?.category && data.categories[e.category] ? e.category : ""),
     );
   const [amount, change] = useState(
     a
@@ -506,6 +549,30 @@ function Editor({
             ? "0,00"
             : "",
   );
+  const [bankHint, hintBank] = useState("");
+  function propose(result: NonNullable<typeof batch>, id: string) {
+    exclude(
+      result.rows.flatMap((r, i) =>
+        result.rows
+          .slice(0, i)
+          .some((x) => x.date === r.date && x.amount === r.amount) ||
+        data.entries.some(
+          (x) =>
+            x.account === id &&
+            x.state !== "cancelled" &&
+            x.date === r.date &&
+            x.amount === r.amount,
+        )
+          ? [i]
+          : [],
+      ),
+    );
+  }
+  const matches = (bank: string) =>
+    own.filter(
+      (x) =>
+        bank && norm(data.banks?.[x.bank || ""] || x.name).includes(norm(bank)),
+    );
   const partner = Object.keys(data.people || {}).find((k) => k !== data.user);
   const current = own.find((x) => x.id === account);
   const title = accountMode
@@ -604,7 +671,7 @@ function Editor({
             ...r,
             id: uid(),
             account,
-            category: "Outros",
+            category: data.categories[r.categoryId || ""] || "Outros",
             shared: false,
             origin: "import",
           })),
@@ -890,9 +957,9 @@ function Editor({
                     value={account}
                     onChange={(ev) => {
                       choose(ev.target.value);
-                      preview(undefined);
+                      if (batch) propose(batch, ev.target.value);
                     }}
-                    disabled={!!e?.source}
+                    disabled={busy}
                   >
                     {own.map((x) => (
                       <option key={x.id} value={x.id}>
@@ -906,16 +973,16 @@ function Editor({
             {importing ? (
               <>
                 <p>
-                  Selecione um OFX ou CSV com as colunas Data, Descrição e
-                  Valor. Use valores negativos para despesas. Confira as linhas
-                  antes de importar.
+                  Selecione PDF com texto, OFX ou CSV com as colunas Data,
+                  Descrição e Valor. Use valores negativos para despesas.
+                  Confira as linhas antes de importar.
                 </p>
                 <label>
                   Arquivo do banco
                   <input
-                    key={account}
+                    disabled={busy}
                     type="file"
-                    accept=".csv,.ofx"
+                    accept=".csv,.ofx,.pdf"
                     onChange={async (ev) => {
                       const f = ev.target.files?.[0];
                       preview(undefined);
@@ -923,27 +990,18 @@ function Editor({
                       if (!f) return;
                       try {
                         saving(true);
-                        const result = await parseStatement(f);
+                        const result = await parseStatement(f, readPDF);
+                        const bank = detectBank(f.name, result.header);
+                        hintBank(bank);
+                        const candidates = matches(bank);
+                        const dest =
+                          candidates.length === 1 ? candidates[0].id : account;
+                        choose(dest);
+                        result.rows.forEach((r) => {
+                          r.categoryId = suggestion(data, r.name);
+                        });
                         preview(result);
-                        exclude(
-                          result.rows.flatMap((r, i) =>
-                            result.rows
-                              .slice(0, i)
-                              .some(
-                                (x) =>
-                                  x.date === r.date && x.amount === r.amount,
-                              ) ||
-                            data.entries.some(
-                              (x) =>
-                                x.account === account &&
-                                x.state !== "cancelled" &&
-                                x.date === r.date &&
-                                x.amount === r.amount,
-                            )
-                              ? [i]
-                              : [],
-                          ),
-                        );
+                        propose(result, dest);
                       } catch (err) {
                         warn((err as Error).message);
                       } finally {
@@ -952,29 +1010,85 @@ function Editor({
                     }}
                   />
                 </label>
-                <div>
+                {batch && (
+                  <>
+                    <div>
+                      <strong>
+                        {bankHint
+                          ? "Banco sugerido · " + bankHint
+                          : "Banco não identificado"}{" "}
+                      </strong>
+                      <p>
+                        Destino · {current && label(current)} ·{" "}
+                        {batch.rows.length} registros
+                      </p>
+                      {batch.fmt === "pdf" && (
+                        <p>
+                          Confira datas, sinais e valores com o PDF original.
+                          Linhas sem padrão reconhecido podem ficar de fora.{" "}
+                          {batch.ignored > 0 &&
+                            batch.ignored + " linhas datadas não reconhecidas."}
+                        </p>
+                      )}
+                      {((bankHint &&
+                        !matches(bankHint).some((a) => a.id === account)) ||
+                        matches(bankHint).length > 1 ||
+                        batch.fmt === "pdf") && (
+                        <label key={account + batch.digest} className="check">
+                          <input type="checkbox" required />
+                          Conferi a conta de destino e os valores
+                        </label>
+                      )}
+                    </div>
+                  </>
+                )}
+                <div className="reviewList">
                   {batch?.rows.map((r, i) => {
+                    const CategoryIcon =
+                      icons[cats[r.categoryId || ""]] || Wallet;
                     const hint = duplicate(i),
                       blocked = !!hint && hint !== "Possível duplicidade";
                     return (
-                      <label className="check" key={i}>
-                        <input
-                          type="checkbox"
-                          disabled={blocked}
-                          checked={!blocked && !skip.includes(i)}
-                          onChange={(ev) =>
-                            exclude(
-                              ev.target.checked
-                                ? skip.filter((v) => v !== i)
-                                : [...skip, i],
-                            )
-                          }
-                        />
-                        <span>
-                          {br(r.date)} · {r.name} · {money(r.amount)}
-                          <small>{hint}</small>
-                        </span>
-                      </label>
+                      <div className="previewLine" key={i}>
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            disabled={blocked}
+                            checked={!blocked && !skip.includes(i)}
+                            onChange={(ev) =>
+                              exclude(
+                                ev.target.checked
+                                  ? skip.filter((v) => v !== i)
+                                  : [...skip, i],
+                              )
+                            }
+                          />
+                          <span>
+                            {br(r.date)} · {r.name} · {money(r.amount)}
+                            <small>{hint}</small>
+                          </span>
+                        </label>
+                        <div className="checkName">
+                          <CategoryIcon size={18} />
+                          <select
+                            aria-label={"Categoria de " + r.name}
+                            value={r.categoryId || ""}
+                            onChange={(ev) =>
+                              preview({
+                                ...batch,
+                                rows: batch.rows.map((x, j) =>
+                                  i === j
+                                    ? { ...x, categoryId: ev.target.value }
+                                    : x,
+                                ),
+                              })
+                            }
+                          >
+                            <option value="">Outros</option>
+                            {options(cats)}
+                          </select>
+                        </div>
+                      </div>
                     );
                   })}
                 </div>

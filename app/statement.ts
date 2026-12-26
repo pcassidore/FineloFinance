@@ -14,6 +14,7 @@ export type Item = {
   amount: number;
   date: string;
   source: string;
+  categoryId?: string;
 };
 function fields(row: string, sep: string) {
   const parts = [""];
@@ -40,10 +41,20 @@ export async function hash(s: string) {
     n.toString(16).padStart(2, "0"),
   ).join("");
 }
-export async function parseStatement(file: File) {
-  if (file.size > 2000000) throw Error("Use um extrato de até 2 MB.");
-  const raw = await file.text();
-  const fmt = file.name.toLowerCase().endsWith(".ofx") ? "ofx" : "csv";
+export async function parseStatement(
+  file: File,
+  reader?: (f: File) => Promise<string>,
+) {
+  if (file.size > 10000000) throw Error("Use um extrato de até 10 MB.");
+  const pdf = file.name.toLowerCase().endsWith(".pdf");
+  if (pdf && !reader) throw Error("Leitor de PDF indisponível");
+  const raw = pdf ? await reader!(file) : await file.text();
+  const fmt = pdf
+    ? "pdf"
+    : file.name.toLowerCase().endsWith(".ofx")
+      ? "ofx"
+      : "csv";
+  let ignored = 0;
   const lines = raw
     .trim()
     .split(/\r?\n/)
@@ -68,7 +79,39 @@ export async function parseStatement(file: File) {
     if (!cents) throw Error("O extrato tem um lançamento zerado.");
     rows.push({ date, name, amount: cents, source: key ? "ofx:" + key : "" });
   }
-  if (fmt === "ofx") {
+  if (pdf) {
+    const years = new Set(raw.match(/\b20\d{2}\b/g) || []);
+    for (const line of lines) {
+      const head = line.match(/^(\d\d\/\d\d(?:\/(?:20\d\d|\d\d))?)\s+(.+)$/);
+      if (!head || /^saldo\b/i.test(head[2])) continue;
+      let date = head[1];
+      if (date.length === 5 && years.size === 1) date += "/" + [...years][0];
+      if (date.length === 8) date = date.slice(0, 6) + "20" + date.slice(6);
+      const fields = head[2]
+        .replace(/[−–]/g, "-")
+        .match(
+          /^(.+?)\s+(?:R\$\s*)?([+-]?\s*(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})\s*([CD+-]?)(?:\s+(?:R\$\s*)?[+-]?[\d.]+,\d{2}\s*[CD+-]?)?$/i,
+        );
+      if (date.length !== 10 || !fields || /\bsaldo\b/i.test(fields[1])) {
+        ignored++;
+        continue;
+      }
+      const value = fields[2].replace(/[+\s]/g, "");
+      if (!parseMoney(value)) {
+        ignored++;
+        continue;
+      }
+      add(
+        date,
+        fields[1],
+        /[Dd-]/.test(fields[3]) && !value.startsWith("-") ? "-" + value : value,
+      );
+    }
+    if (!rows.length)
+      throw Error(
+        "Não encontrei lançamentos com data, descrição e valor. Confira se o PDF tem texto selecionável e datas com ano.",
+      );
+  } else if (fmt === "ofx") {
     for (const block of raw.split(/<STMTTRN>/i).slice(1)) {
       const part = block.split(/<\/STMTTRN>|<\/BANKTRANLIST>/i)[0];
       const tag = (key: string) =>
@@ -113,5 +156,5 @@ export async function parseStatement(file: File) {
   rows.forEach((r, i) => {
     if (!r.source) r.source = fmt + ":" + digest + ":" + i;
   });
-  return { rows, fmt, digest };
+  return { rows, fmt, digest, header: raw.slice(0, 700), ignored };
 }

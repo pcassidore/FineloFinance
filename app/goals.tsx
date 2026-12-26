@@ -1,0 +1,238 @@
+import { useRef, useState, useEffect, type FormEvent } from "react";
+import { client, dateKey, type Data, type Task } from "./finance";
+import { parseMoney } from "./statement";
+import { X, Trash2 } from "lucide-react";
+
+const format = (v: number) =>
+  (v / 100).toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+export function GoalForm({
+  data,
+  index,
+  close,
+  done,
+  money,
+}: {
+  data: Data;
+  index: number;
+  close: () => void;
+  done: (next: Data) => Promise<void>;
+  money: (n: number) => string;
+}) {
+  const goal = data.goals[index];
+  const [tasks, set] = useState<Task[]>(goal?.tasks || []);
+  const [value, update] = useState(goal ? format(goal.target) : "");
+  const [busy, save] = useState(false),
+    [error, warn] = useState("");
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  function patch(id: string, changes: Partial<Task>) {
+    set(tasks.map((t) => (t.id === id ? { ...t, ...changes } : t)));
+  }
+  const read = !!goal?.owner && goal.owner !== data.user;
+  async function submit(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    if (read || busy) return;
+    const f = new FormData(ev.currentTarget),
+      name = String(f.get("name")).trim(),
+      deadline = String(f.get("deadline"));
+    save(true);
+    warn("");
+    try {
+      const target = parseMoney(value);
+      if (!name || target <= 0 || tasks.some((t) => !t.name.trim()))
+        throw Error("Confira o nome, o valor e as tarefas.");
+      const next = structuredClone(data);
+      if (data.user === "demo") {
+        const history = [...(goal?.history || [])];
+        if (goal && goal.target !== target)
+          history.push({
+            before: goal.target / 100,
+            after: target / 100,
+            at: new Date().toISOString(),
+          });
+        next.goals[goal ? index : next.goals.length] = {
+          ...goal,
+          name,
+          deadline,
+          target,
+          current: goal?.current || 0,
+          tasks,
+          history,
+        };
+      } else {
+        const result = await client!.rpc("save_goal", {
+          g: data.group,
+          goal: goal?.id || null,
+          title: name,
+          amount: target / 100,
+          due: deadline || null,
+          tasks,
+        });
+        if (result.error)
+          throw Error(
+            "Não foi possível atualizar a meta. Confira sua conexão.",
+          );
+      }
+      await done(next);
+    } catch (e) {
+      warn((e as Error).message);
+    } finally {
+      save(false);
+    }
+  }
+  return (
+    <dialog
+      ref={ref}
+      className="editor"
+      onCancel={(ev) => {
+        ev.preventDefault();
+        if (!busy) close();
+      }}
+    >
+      <form onSubmit={submit}>
+        <header>
+          <h2>
+            {read ? "Detalhes da meta" : goal ? "Editar meta" : "Nova meta"}
+          </h2>
+          <button
+            type="button"
+            aria-label="Fechar"
+            disabled={busy}
+            onClick={close}
+          >
+            <X />
+          </button>
+        </header>
+        <label>
+          Nome
+          <input
+            disabled={read}
+            name="name"
+            required
+            maxLength={90}
+            defaultValue={goal?.name}
+          />
+        </label>
+        <div className="duo">
+          <label>
+            Valor da meta (R$)
+            <input
+              disabled={read}
+              name="amount"
+              inputMode="numeric"
+              value={value}
+              required
+              placeholder="0,00"
+              onFocus={(e) => e.target.select()}
+              onChange={(ev) => {
+                const raw = ev.target.value;
+                const digits = raw.replace(/\D/g, "").replace(/^0+/, "");
+                if (digits.length <= 14)
+                  update(raw ? format(Number(digits)) : "");
+              }}
+              onPaste={(ev) => {
+                ev.preventDefault();
+                try {
+                  const v = parseMoney(ev.clipboardData.getData("text"));
+                  if (v > 0) update(format(v));
+                } catch {
+                  warn("Confira o valor colado.");
+                }
+              }}
+            />
+          </label>
+          <label>
+            Prazo da meta
+            <input
+              disabled={read}
+              type="date"
+              name="deadline"
+              defaultValue={goal?.deadline || ""}
+            />
+          </label>
+        </div>
+        <header>
+          <strong>
+            Tarefas · {tasks.filter((t) => t.completed).length}/{tasks.length}
+          </strong>
+          {!read && (
+            <button
+              type="button"
+              className="link"
+              onClick={() =>
+                set([...tasks, { id: crypto.randomUUID(), name: "" }])
+              }
+            >
+              + Adicionar tarefa
+            </button>
+          )}
+        </header>
+        {tasks.map((t, i) => (
+          <div key={t.id} className="taskLine">
+            <input
+              disabled={read}
+              type="checkbox"
+              aria-label={"Concluir tarefa " + (i + 1)}
+              checked={!!t.completed}
+              onChange={(e) =>
+                patch(t.id, { completed: e.target.checked ? dateKey() : "" })
+              }
+            />
+            <input
+              disabled={read}
+              aria-label={"Tarefa " + (i + 1)}
+              placeholder="Descrição da tarefa"
+              maxLength={150}
+              required
+              value={t.name}
+              onChange={(e) => patch(t.id, { name: e.target.value })}
+            />
+            <input
+              disabled={read}
+              aria-label={"Prazo da tarefa " + (i + 1)}
+              type="date"
+              value={t.due || ""}
+              onChange={(e) => patch(t.id, { due: e.target.value })}
+            />
+            {!read && (
+              <button
+                type="button"
+                aria-label={"Remover tarefa " + (i + 1)}
+                onClick={() => set(tasks.filter((x) => x.id !== t.id))}
+              >
+                <Trash2 size={16} />
+              </button>
+            )}
+          </div>
+        ))}
+        {goal && (
+          <section>
+            <strong>Histórico de valores</strong>
+            {!goal.history?.length && <p>Nenhuma alteração de valor.</p>}
+            {goal.history
+              ?.slice()
+              .reverse()
+              .map((h, i) => (
+                <p key={i}>
+                  {new Date(h.at).toLocaleString("pt-BR")} ·{" "}
+                  {money(Math.round(h.before * 100))} →{" "}
+                  {money(Math.round(h.after * 100))}
+                </p>
+              ))}
+          </section>
+        )}
+        {error && <span role="alert">{error}</span>}
+        {!read && (
+          <button disabled={busy} className="primary">
+            {busy ? "Salvando…" : "Salvar"}
+          </button>
+        )}
+      </form>
+    </dialog>
+  );
+}
