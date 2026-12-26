@@ -16,14 +16,24 @@ O painel mostra saldos de abertura mais fluxos realizados até o mês escolhido.
 
 ## Conectar um ambiente de desenvolvimento
 
-Aplicar as [nove migrations](supabase/migrations) em ordem num projeto Supabase de teste vazio. Copiar `.env.example` para `.env.local`, preencher a URL e a chave publicável e reiniciar o servidor. Nunca colocar uma chave secreta ou de serviço no cliente. Configurar a URL de redirecionamento do Auth para a origem exata do aplicativo. No Codespace, usar a URL HTTPS da porta encaminhada.
+Aplicar as [dez migrations](supabase/migrations) em ordem num projeto Supabase de teste vazio. Se 001 a 009 já estiverem aplicadas, executar apenas 010. Copiar `.env.example` para `.env.local`, preencher a URL e a chave publicável e reiniciar o servidor. Nunca colocar uma chave secreta ou de serviço no cliente. Habilitar autenticação por e-mail e senha e exigir confirmação do e-mail. Configurar a URL de redirecionamento do Auth para a origem exata do aplicativo. No Codespace, usar a URL HTTPS da porta encaminhada.
 
-O primeiro login cria um perfil e, se necessário, um grupo. A interface abre o grupo mais antigo ao qual o perfil tem acesso. O convite do segundo integrante e a seleção entre grupos ainda não têm interface. Cadastro, login, confirmação e redefinição de senha aguardam validação com Supabase real. Os testes locais de PostgreSQL simulam o Auth.
+O primeiro login cria um perfil e, se necessário, um grupo. Cadastro, login, confirmação e redefinição de senha aguardam validação com Supabase real. Os testes locais de PostgreSQL simulam o Auth.
+
+## Convidar outra pessoa
+
+1. O criador abre **Casal**, confere o grupo ativo e informa o e-mail da outra pessoa. Aceitar o convite permite consultar inclusive lançamentos individuais e históricos desse grupo.
+2. O convite fica no aplicativo por sete dias. Não há disparo de e-mail de convite. A outra pessoa pode se cadastrar depois, confirmar o e-mail e abrir **Casal** para aceitar ou recusar. O botão **Atualizar** consulta os convites pendentes.
+3. Após aceitar, o grupo compartilhado se torna o ativo. O seletor permite voltar ao grupo anterior. Registros existentes não migram entre grupos. O navegador guarda a seleção por usuário.
+4. O criador pode cancelar o convite ou remover o acesso. A remoção mantém o histórico. A interface consulta novamente os dados ao voltar à aba ou a cada minuto fora dos formulários. O banco verifica a participação a cada consulta.
+
+O fluxo por UUID da versão 001 foi desativado na 010. Convites de teste antigos devem ser recriados na aba Casal.
 
 ## Verificações
 
 - `npm test` executa as migrations e os cenários de banco no PGlite.
 - `npm run build` verifica a compilação e os tipos da aplicação.
+- Para testar os convites sem dados reais, inicie um servidor separado no Codespace com `NEXT_PUBLIC_SUPABASE_URL=https://finelo-test.invalid NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_test npm run dev -- -p 3214`. Em outro terminal, execute `node tests/couple.cjs`. O teste usa duas sessões do navegador com respostas simuladas da API.
 - Com a demonstração rodando, instale o Chromium com `npx playwright install chromium` e execute `npm run test:web` em outro terminal. Para usar Chrome já instalado, defina `CHROME_CHANNEL=chrome`. Para outra porta, defina `FINELO_URL` com a URL local de teste.
 
 ## Referências

@@ -8,7 +8,7 @@ Usar UUIDs, valores monetários em NUMERIC com precisão adequada, datas de comp
 
 ## Sequência de migrations proposta no histórico
 
-As nove migrations em `supabase/migrations` implementam a estrutura inicial. A lista abaixo registra a proposta original. As alterações e verificações estão descritas a seguir.
+As nove primeiras migrations em `supabase/migrations` implementam a estrutura inicial. A décima, `010_couple.sql`, adiciona convites por e-mail confirmado, expiração em sete dias, limite de dois integrantes ativos e auditoria dos convites. O endereço fica no esquema privado. A auditoria registra o identificador do convite.
 
 ## Execução local em 24/12/2026
 
@@ -18,7 +18,7 @@ Na pasta do aplicativo, usar Node.js (teste realizado na versão 24.19.0), execu
 
 **Decisões provisórias de implementação**
 
-- Cada pessoa cadastra o próprio perfil. A função create_financial_group cria o grupo e a primeira associação. O criador convida pelo UUID do perfil em group_invitations, com validade de sete dias. O destinatário usa accept_group_invitation. O criador pode usar revoke_group_member. Os registros do integrante removido permanecem no grupo. Ainda falta o fluxo de saída do criador.
+- Cada pessoa cadastra o próprio perfil. A função create_financial_group cria o grupo e a primeira associação. A partir da 010 o criador usa invite_partner. A consulta list_couple_invites atende criador e destinatário. A função respond_couple_invite permite aceitar, cancelar ou recusar e consome o convite na mesma transação. O criador pode usar revoke_group_member. Os registros do integrante removido permanecem no grupo. Ainda falta o fluxo de saída do criador.
 - Membros ativos consultam o grupo. O responsável altera seus próprios registros. Preferências são pessoais. A auditoria registra autor, momento, operação, tabela e chave, sem guardar o conteúdo completo dos dados.
 - Instituições foram antecipadas para 002, junto com orçamentos, rateios e bens. A migration 005 centraliza o vínculo com o cartão. Os catálogos iniciais são criados por grupo e pertencem ao criador. Nenhuma alíquota fiscal foi cadastrada sem validação.
 - Gravar compra e todas as parcelas em uma única transação, assim como rateios completos. A visão monthly_activity usa a data de compra para reconhecer a despesa integral. O calendário de parcelas trata os vencimentos separadamente. O valor comprometido no Limite Garantido ainda precisa ser atualizado pelo serviço de conciliação.
