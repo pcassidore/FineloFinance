@@ -16,6 +16,12 @@ const { chromium } = require("playwright"),
       const errors = [];
       p.on("pageerror", (e) => errors.push(e.message));
       await p.goto(process.env.FINELO_URL || "http://127.0.0.1:3000/");
+      async function enterDemo() {
+        await p.locator(".auth,.shell").first().waitFor();
+        if (await p.locator(".auth").isVisible())
+          await btn("Explorar demonstração").click();
+      }
+      await enterDemo();
       await btn("Novo lançamento").waitFor();
       await p.evaluate(() => document.fonts.ready);
 
@@ -35,6 +41,7 @@ const { chromium } = require("playwright"),
       const after = await total();
       assert.notEqual(after, before);
       await p.reload();
+      await enterDemo();
       await p.getByText("Café").waitFor();
       assert.equal(await total(), after);
       await btn("Mês anterior").click();

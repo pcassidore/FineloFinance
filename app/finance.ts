@@ -20,7 +20,14 @@ export type Entry = {
   internal?: boolean;
 };
 export type Goal = { name: string; target: number; current: number };
+export type Personal = {
+  fullName?: string;
+  pronouns?: string;
+  avatar?: string;
+};
 export type Data = {
+  personal?: Personal;
+  email?: string;
   spaces?: { id: string; name: string; created_by: string }[];
   group: string;
   user: string;
@@ -149,6 +156,22 @@ export async function loadData(preferred?: string) {
       .insert({ id: user.id, display_name: name });
     if (error) throw error;
   }
+  const pref = await db
+    .from("user_preferences")
+    .select("preferences")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (pref.error) throw pref.error;
+  const p = pref.data?.preferences || {};
+  const personal: Personal = {
+    fullName: typeof p.fullName === "string" ? p.fullName : "",
+    pronouns: typeof p.pronouns === "string" ? p.pronouns : "",
+    avatar:
+      typeof p.avatar === "string" &&
+      p.avatar.startsWith("data:image/jpeg;base64,")
+        ? p.avatar
+        : undefined,
+  };
   const groups = await db
     .from("financial_groups")
     .select("id,name,created_by")
@@ -249,6 +272,8 @@ export async function loadData(preferred?: string) {
   localStorage.setItem(key, group);
   return {
     spaces: groups.data,
+    personal,
+    email: user.email,
     group,
     user: user.id,
     name,

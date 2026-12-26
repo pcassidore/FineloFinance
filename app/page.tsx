@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useRef, type FormEvent } from "react";
 import Couple from "./couple";
+import { Avatar, Profile, ThemeButton, useAppearance } from "./profile";
 import {
   LayoutDashboard,
   ArrowLeftRight,
@@ -39,7 +40,14 @@ import {
   type Data,
 } from "./finance";
 
-const sections = ["Visão geral", "Movimentações", "Contas", "Metas", "Casal"];
+const sections = [
+  "Visão geral",
+  "Movimentações",
+  "Contas",
+  "Metas",
+  "Casal",
+  "Meu perfil",
+];
 const icons = [LayoutDashboard, ArrowLeftRight, Wallet, Target, Users];
 const monthName = (key: string) =>
   new Date(key + "-01T12:00:00")
@@ -183,6 +191,8 @@ function Chart({
   );
 }
 export default function Home() {
+  const appearance = useAppearance();
+  const [revision, bump] = useState(0);
   const [data, setData] = useState<Data | null>(null),
     [busy, setBusy] = useState(true),
     [saving, setSaving] = useState(false);
@@ -368,6 +378,7 @@ export default function Home() {
     };
     return (
       <div className="auth">
+        <ThemeButton {...appearance} />
         <section className="cover">
           <img width="162" src="/finelo-escuro.svg" alt="Finelo" />
           <div>
@@ -381,7 +392,7 @@ export default function Home() {
           </div>
           <Waves />
         </section>
-        <form onSubmit={auth} key={mode}>
+        <form className="enter" onSubmit={auth} key={mode}>
           <img
             className="mobileLogo"
             width="150"
@@ -598,6 +609,7 @@ export default function Home() {
         localStorage.setItem(storage, JSON.stringify(next));
         setData(next);
       } else await reload();
+      bump((v) => v + 1);
       setModal("");
     } catch {
       setNotice("Não foi possível salvar. Confira a conexão e os dados.");
@@ -660,7 +672,7 @@ export default function Home() {
       <aside className={menu ? "visible" : ""}>
         <img width="142" src="/finelo.svg" alt="Finelo" />
         <small>Menu principal</small>
-        {sections.map((label, i) => {
+        {sections.slice(0, 5).map((label, i) => {
           const Icon = icons[i];
           return (
             <button
@@ -674,11 +686,17 @@ export default function Home() {
           );
         })}
         <div className="user">
-          <i>{data.name.slice(0, 1).toUpperCase()}</i>
-          <div>
-            <strong>{data.name}</strong>
-            <small>{isDemo ? "Demonstração" : "Minha conta"}</small>
-          </div>
+          <button
+            className="profileLink"
+            aria-label="Meu perfil"
+            onClick={() => navigate(5)}
+          >
+            <Avatar name={data.name} photo={data.personal?.avatar} />
+            <div>
+              <strong>{data.name}</strong>
+              <small>{data.personal?.pronouns || "Meu perfil"}</small>
+            </div>
+          </button>
           <button
             aria-label={isDemo ? "Ir para login" : "Sair"}
             title={isDemo ? "Ir para login" : "Sair"}
@@ -714,6 +732,7 @@ export default function Home() {
               Demonstração · Entrar <ArrowRight />
             </button>
           )}
+          <ThemeButton {...appearance} />
           <button
             className="eye"
             aria-label={masked ? "Mostrar valores" : "Ocultar valores"}
@@ -721,8 +740,15 @@ export default function Home() {
           >
             {masked ? <EyeOff /> : <Eye />}
           </button>
+          <button
+            aria-label="Abrir perfil"
+            className="topAvatar"
+            onClick={() => navigate(5)}
+          >
+            <Avatar name={data.name} photo={data.personal?.avatar} />
+          </button>
         </div>
-        <div className="content">
+        <div className="content enter" key={tab}>
           <div className="heading">
             <h1>{sections[tab]}</h1>
             {tab < 3 && (
@@ -733,7 +759,9 @@ export default function Home() {
                 >
                   <ChevronLeft />
                 </button>
-                <span>{monthName(month)}</span>
+                <span className="enter" key={month}>
+                  {monthName(month)}
+                </span>
                 <button
                   aria-label="Próximo mês"
                   disabled={month >= today.slice(0, 7)}
@@ -743,7 +771,7 @@ export default function Home() {
                 </button>
               </div>
             )}
-            {tab !== 4 && (
+            {tab < 4 && (
               <button
                 className="primary"
                 onClick={() =>
@@ -780,7 +808,7 @@ export default function Home() {
                         </i>
                         {label}
                       </div>
-                      <b>
+                      <b className="enter" key={month + revision}>
                         {money([balance(data, month), incoming, outgoing][i])}
                       </b>
                     </section>
@@ -788,7 +816,12 @@ export default function Home() {
                 })}
               </div>
               <div className="middle">
-                <Chart data={data} masked={masked} month={month} />
+                <Chart
+                  key={month + revision}
+                  data={data}
+                  masked={masked}
+                  month={month}
+                />
                 {goals}
               </div>
             </>
@@ -801,6 +834,32 @@ export default function Home() {
               login={exit}
             />
           )}
+          {tab === 5 && (
+            <Profile
+              key={data.user}
+              data={data}
+              appearance={appearance}
+              onSave={async (name, personal) => {
+                const next = { ...data, name, personal };
+                if (isDemo) localStorage.setItem(storage, JSON.stringify(next));
+                else {
+                  const { error } = await client!.rpc("save_profile", {
+                    display_label: name,
+                    full_name: personal.fullName || "",
+                    pronouns: personal.pronouns || "",
+                    avatar: personal.avatar || null,
+                  });
+                  if (error) throw error;
+                }
+                version.current++;
+                setData((current) =>
+                  current?.user === next.user
+                    ? { ...current, name, personal }
+                    : current,
+                );
+              }}
+            />
+          )}
           {tab === 3 && goals}
           {tab === 2 && (
             <section className="panel">
@@ -810,7 +869,7 @@ export default function Home() {
               </header>
               {!data.accounts.length && <p>Nenhuma conta cadastrada.</p>}
               {data.accounts.map((a) => (
-                <div className="row" key={a.id}>
+                <div className="row" key={month + a.id}>
                   <i className="tone0">
                     <Landmark />
                   </i>
@@ -855,7 +914,7 @@ export default function Home() {
                     } as Record<string, typeof House>
                   )[e.category] || Wallet;
                 return (
-                  <div key={e.id} className="row">
+                  <div key={e.id + revision} className="row">
                     <i
                       className={
                         e.amount > 0

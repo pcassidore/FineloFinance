@@ -1,0 +1,353 @@
+.auth > .themeButton {
+  position: absolute;
+  right: 20px;
+  top: 17px;
+  z-index: 1;
+}
+.themeButton {
+  color: var(--dim);
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: #c9f6e5;
+  color: #006346;
+  font-weight: 800;
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+}
+.avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.topAvatar {
+  padding: 0;
+  border-radius: 50%;
+}
+.user .profileLink {
+  display: flex;
+  gap: 9px;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  margin: 0;
+}
+.profileLink small,
+.profileLink strong,
+.greeting strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 135px;
+}
+.profileGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(270px, 1fr);
+  gap: 20px;
+  max-width: 1000px;
+  align-items: start;
+}
+.upload,
+.profileForm footer,
+.privacy {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.upload .avatar {
+  height: 82px;
+  width: 82px;
+  font-size: 32px;
+}
+.upload small,
+.appearance small {
+  display: block;
+  margin-top: 5px;
+}
+.removePhoto {
+  color: #ad3c41;
+  margin-left: 8px;
+  font-size: 12px;
+}
+.profileForm footer {
+  flex-wrap: wrap;
+}
+.profileForm input:read-only {
+  background: var(--line);
+  color: var(--dim);
+}
+.privacy {
+  line-height: 1.6;
+  gap: 8px;
+}
+.privacy svg {
+  width: 16px;
+}
+.choices {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0;
+}
+.choices button {
+  padding: 15px;
+  border: 1px solid var(--line);
+  justify-content: flex-start;
+}
+.choices button[aria-pressed="true"],
+.profileForm .saved {
+  background: #e1f7ef;
+  color: var(--green);
+  border-color: #008965;
+}
+.choices svg + svg {
+  margin-left: auto;
+}
+.appearance small {
+  line-height: 1.6;
+}
+.greeting {
+  min-width: 0;
+}
+aside {
+  overflow-y: auto;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #ebf6fb;
+  --dim: #a5baca;
+  --line: #284052;
+  --green: #66e8b5;
+  --surface: #102736;
+}
+[data-theme="dark"] body {
+  background: #081925;
+}
+[data-theme="dark"] :is(.panel, .top, .auth, aside, .month, dialog) {
+  background: var(--surface);
+}
+[data-theme="dark"] :is(.cover, .total0) {
+  background: #09354a;
+  border-color: #1a5062;
+}
+[data-theme="dark"] :is(aside > img, .mobileLogo, .loading img) {
+  content: url("/finelo-escuro.svg");
+}
+[data-theme="dark"] :is(input, select) {
+  background: #0a1e2b;
+  border-color: #355063;
+}
+[data-theme="dark"] input::placeholder {
+  color: #90a7ba;
+}
+[data-theme="dark"] :is(aside > button, .total:not(.total0) div) {
+  color: #bed2df;
+}
+[data-theme="dark"] button:hover {
+  background: #213f4f;
+}
+[data-theme="dark"]
+  :is(
+    .demo,
+    .selected,
+    .choices button[aria-pressed="true"],
+    .profileForm .saved
+  ) {
+  background: #133e3c;
+  color: #73ecc0;
+}
+[data-theme="dark"] .primary {
+  color: #062c27;
+  background: #66e8b5;
+}
+[data-theme="dark"] .primary:hover {
+  background: #90f2d0;
+}
+[data-theme="dark"] :is(.tone0, .total1 i, .avatar) {
+  color: #66e8b5;
+  background: #16473f;
+}
+[data-theme="dark"] .tone1 {
+  background: #243957;
+  color: #a8caff;
+}
+[data-theme="dark"] .tone2 {
+  background: #392f59;
+  color: #d6c3ff;
+}
+[data-theme="dark"] .tone3 {
+  background: #4b392b;
+  color: #ffd398;
+}
+[data-theme="dark"] .total2 i {
+  color: #ffa79c;
+  background: #4c2c33;
+}
+[data-theme="dark"] :is(.removePhoto, .danger, [role="alert"]) {
+  color: #ffaca4;
+}
+[data-theme="dark"] .track {
+  background: #294555;
+}
+[data-theme="dark"] .gridline {
+  border-color: #355063;
+}
+[data-theme="dark"] .plot svg path:last-child {
+  stroke: #55dbb0;
+}
+[data-theme="dark"] .point button {
+  border-color: #55dbb0;
+  background: #102736;
+}
+[data-theme="dark"] .point .active {
+  background: #55dbb0;
+  box-shadow: 0 0 0 5px #55dbb033;
+}
+[data-theme="dark"] .point b {
+  color: #09283b;
+  background: #bcf8e1;
+}
+[data-theme="dark"] :is(.note, [role="status"]) {
+  background: #473a23;
+  color: #ffdfa9;
+}
+@media (max-width: 1100px) {
+  .profileLink small,
+  .profileLink strong {
+    max-width: 80px;
+  }
+}
+@media (max-width: 750px) {
+  .profileGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+  }
+  .top {
+    gap: 4px;
+  }
+  .top .demo {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .greeting strong {
+    max-width: 80px;
+  }
+  .topAvatar .avatar {
+    height: 30px;
+    width: 30px;
+  }
+  .profileForm footer .primary {
+    width: 100%;
+  }
+  .upload .avatar {
+    height: 65px;
+    width: 65px;
+  }
+  .auth form {
+    padding-top: 62px;
+  }
+}
+@media (max-width: 450px) {
+  .greeting {
+    display: none;
+  }
+  .top .demo {
+    margin-right: auto;
+    margin-left: 0;
+  }
+  .top {
+    justify-content: space-between;
+  }
+  .upload {
+    gap: 9px;
+  }
+  .removePhoto {
+    margin-left: 0;
+  }
+  .profileForm {
+    padding: 16px;
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .enter,
+  dialog[open] form,
+  .row,
+  .goal,
+  [role="status"] {
+    animation: enter 0.26s ease-out both;
+  }
+  .plot svg {
+    animation: reveal 0.7s cubic-bezier(0.25, 0.65, 0.32, 1) both;
+  }
+  .point button {
+    animation: appear 0.25s ease-out 0.35s backwards;
+  }
+  .track div {
+    transform-origin: left;
+    animation: grow 0.65s ease-out both;
+    transition: width 0.35s;
+  }
+  .total b {
+    display: block;
+  }
+  .avatar img {
+    animation: appear 0.22s ease-out;
+  }
+  body,
+  .panel,
+  button,
+  aside,
+  .top,
+  input,
+  select,
+  .auth,
+  .month {
+    transition:
+      background-color 0.18s,
+      border-color 0.18s,
+      color 0.18s;
+  }
+  .primary:active {
+    transform: scale(0.98);
+  }
+}

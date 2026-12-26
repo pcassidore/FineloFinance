@@ -14,9 +14,15 @@ Sem configuração, o Finelo abre uma demonstração com dados fictícios. Use *
 
 O painel mostra saldos de abertura mais fluxos realizados até o mês escolhido. Entradas e saídas representam dinheiro movimentado, incluindo pagamentos de fatura e excluindo transferências próprias. O saldo não desconta compromissos futuros. As metas exibem a posição atual independentemente do mês selecionado.
 
+## Perfil e aparência
+
+Abra a foto ou a inicial no topo para editar o nome de exibição, nome completo, pronomes e foto. Apenas o nome de exibição fica visível ao grupo. A foto (JPG, PNG ou WebP até 5 MB) é centralizada e reduzida a um JPEG de 256 × 256 no navegador antes da gravação. Na conta real, os dados privados ficam em user_preferences. Na demonstração, ficam neste navegador.
+
+Em **Meu perfil → Aparência**, escolha Sistema, Claro ou Escuro. A preferência é local ao navegador e também vale para o login. A opção de movimento reduzido do dispositivo desativa as animações. Para testar essas funções, execute `node tests/profile.cjs` com o servidor local aberto.
+
 ## Conectar um ambiente de desenvolvimento
 
-O projeto de desenvolvimento Finelo em São Paulo já recebeu as [onze migrations](supabase/migrations). Não reaplicar os arquivos no mesmo banco. O histórico remoto usa versões automáticas e nomes finelo_001_core a finelo_011_access_boundaries. Conferir o histórico antes de usar a CLI para novas migrations. Em um banco novo, executar os arquivos em ordem.
+O projeto de desenvolvimento Finelo em São Paulo já recebeu as [doze migrations](supabase/migrations). Não reaplicar os arquivos no mesmo banco. O histórico remoto usa versões automáticas e nomes finelo_001_core a finelo_012_profile. Conferir o histórico antes de usar a CLI para novas migrations. Em um banco novo, executar os arquivos em ordem.
 
 Para cada ambiente, preencher `.env.local` conforme `.env.example` com a URL e a chave publicável, reiniciar o servidor e refazer o build de produção. Não versionar credenciais. Nunca usar a chave de serviço no cliente. Em Auth, manter a confirmação de e-mail habilitada e cadastrar os endereços exatos de redirecionamento. Para uso local, abrir http://localhost:3000. No Codespace, usar a origem HTTPS da porta encaminhada.
 
@@ -51,7 +57,7 @@ O casal quer saber quanto pode gastar até o próximo recebimento, quais comprom
 
 | Etapa | Escopo recuperado |
 |---|---|
-| Fundação | Onze migrations PostgreSQL, catálogos iniciais, políticas de acesso e testes entre usuários. [Execução e limitações](BANCO-E-TESTES.md). |
+| Fundação | Doze migrations PostgreSQL, catálogos iniciais, políticas de acesso e testes entre usuários. [Execução e limitações](BANCO-E-TESTES.md). |
 | Primeira versão funcional | Autenticação, grupo do casal, navegação, contas, saldos, categorias, lançamentos manuais e CSV/OFX, transferências, cartões, parcelas, faturas futuras, painel, orçamento mensal, salários e reajustes, extras, projeções de 13º e férias, projetos e metas básicos. |
 | Evolução | Folha avançada, automação e conciliação do FGTS, projetos avançados, calendário, relatórios completos, alertas, simuladores e testes de integrações. |
 | Futuro | Theo, análises preditivas, Open Finance em produção se viável e possível comercialização. |
