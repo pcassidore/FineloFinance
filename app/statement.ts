@@ -41,26 +41,75 @@ export async function hash(s: string) {
     n.toString(16).padStart(2, "0"),
   ).join("");
 }
-export async function parseStatement(
+export type FileKind = "bank" | "card" | "unknown" | "mixed";
+export function identify(file: string, raw: string): FileKind {
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+  const body = normalize(raw),
+    head = body.slice(0, 1800),
+    name = normalize(file).replace(/[_-]/g, " ");
+  const card =
+    /<(?:creditcardmsgsrs|ccstmt|ccacct|accttype>\s*creditcard)/.test(body) ||
+    /\bfatura\b|cartao de credito|credit card/.test(name) ||
+    /total (?:da )?fatura|fatura (?:do cartao|com vencimento|atual)|limite de credito|pagamento minimo|^date,title,amount/m.test(
+      head,
+    ) ||
+    /(?:^|\n)fatura\b|(?:^|[,;])parcela(?:s| atual)?[,;\r\n]|<accttype>\s*credit\b/.test(
+      head,
+    );
+  const bank =
+    /<(?:bankacctfrom|bankmsg[s]?rs|stmtrs|accttype>\s*(checking|savings))/.test(
+      body,
+    ) ||
+    /extrato (?:de )?conta|saldo anterior|saldo em conta|conta corrente/.test(
+      head,
+    ) ||
+    /data,valor,identificador,descri/.test(head);
+  if (card && bank) return "mixed";
+  return card ? "card" : bank ? "bank" : "unknown";
+}
+export async function readSource(
   file: File,
   reader?: (f: File) => Promise<string>,
 ) {
   if (file.size > 10000000) throw Error("Use um extrato de até 10 MB.");
+  if (file.name.toLowerCase().endsWith(".pdf")) {
+    if (!reader) throw Error("Leitor de PDF indisponível");
+    return reader(file);
+  }
+  const raw = await file.text();
+  return raw.includes("\uFFFD")
+    ? new TextDecoder("windows-1252").decode(await file.arrayBuffer())
+    : raw;
+}
+export type Batch = Awaited<ReturnType<typeof parseStatement>>;
+export async function parseStatement(
+  file: File,
+  reader?: (f: File) => Promise<string>,
+  source?: string,
+) {
   const pdf = file.name.toLowerCase().endsWith(".pdf");
-  if (pdf && !reader) throw Error("Leitor de PDF indisponível");
-  const raw = pdf ? await reader!(file) : await file.text();
+  const raw = source ?? (await readSource(file, reader));
   const fmt = pdf
     ? "pdf"
     : file.name.toLowerCase().endsWith(".ofx")
       ? "ofx"
       : "csv";
-  let ignored = 0;
+  let ignored = 0,
+    zero = 0;
   const lines = raw
     .trim()
     .split(/\r?\n/)
     .filter((l) => l.trim());
   const rows: Item[] = [];
   function add(date: string, name: string, amount: string, key = "") {
+    if (amount && parseMoney(amount) === 0) {
+      zero++;
+      return;
+    }
     date = date.replace(/^(\d\d)\/(\d\d)\/(\d{4})$/, "$3-$2-$1");
     if (
       !/^\d{4}-\d\d-\d\d$/.test(date) ||
@@ -76,7 +125,7 @@ export async function parseStatement(
           ".",
       );
     const cents = parseMoney(amount);
-    if (!cents) throw Error("O extrato tem um lançamento zerado.");
+
     rows.push({ date, name, amount: cents, source: key ? "ofx:" + key : "" });
   }
   if (pdf) {
@@ -98,7 +147,7 @@ export async function parseStatement(
       }
       const value = fields[2].replace(/[+\s]/g, "");
       if (!parseMoney(value)) {
-        ignored++;
+        zero++;
         continue;
       }
       add(
@@ -107,7 +156,7 @@ export async function parseStatement(
         /[Dd-]/.test(fields[3]) && !value.startsWith("-") ? "-" + value : value,
       );
     }
-    if (!rows.length)
+    if (!rows.length && !zero)
       throw Error(
         "Não encontrei lançamentos com data, descrição e valor. Confira se o PDF tem texto selecionável e datas com ano.",
       );
@@ -122,7 +171,7 @@ export async function parseStatement(
         tag("DTPOSTED")
           .slice(0, 8)
           .replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3"),
-        tag("MEMO") || tag("NAME"),
+        tag("MEMO") || tag("NAME") || "Lançamento OFX",
         tag("TRNAMT"),
         tag("FITID"),
       );
@@ -138,23 +187,51 @@ export async function parseStatement(
     );
     const [d, n, v] = [
       /^(data|date)$/,
-      /^(descricao|historico|titulo|description|title)$/,
+      /^(descricao|historico|titulo|description|title|estabelecimento)$/,
       /^(valor|amount)$/,
     ].map((re) => names.findIndex((h) => re.test(h)));
     if (Math.min(d, n, v) < 0)
       throw Error("Use o cabeçalho Data;Descrição;Valor no CSV.");
+    const position = names.findIndex((n) =>
+      /^(parcela|parcela atual|numero da parcela)$/.test(n),
+    );
+    const count = names.findIndex((n) =>
+      /^(parcelas|total de parcelas|total parcelas)$/.test(n),
+    );
     for (const line of lines) {
       const cols = fields(line, sep);
       if (cols.length !== names.length)
         throw Error("Confira os separadores das colunas do CSV.");
-      add(cols[d] || "", cols[n], cols[v]);
+      const part = cols[position]?.trim();
+      const suffix =
+        part && /^\d+\s*(\/|de)\s*\d+$/i.test(part)
+          ? part
+          : part && /^\d+$/.test(part) && /^\d+$/.test(cols[count])
+            ? part + "/" + cols[count]
+            : "";
+      add(
+        cols[d] || "",
+        suffix ? cols[n] + " · Parcela " + suffix : cols[n],
+        cols[v],
+      );
     }
   }
+  if (!rows.length && zero)
+    throw Error("O arquivo contém apenas valores zerados. Nada foi importado.");
   if (!rows.length || rows.length > 500)
     throw Error("Selecione de 1 a 500 registros por arquivo.");
   const digest = await hash(raw);
   rows.forEach((r, i) => {
     if (!r.source) r.source = fmt + ":" + digest + ":" + i;
   });
-  return { rows, fmt, digest, header: raw.slice(0, 700), ignored };
+  return {
+    rows,
+    fmt,
+    digest,
+    header: raw.slice(0, 700),
+    ignored,
+    zero,
+    filename: file.name,
+    kind: identify(file.name, raw),
+  };
 }

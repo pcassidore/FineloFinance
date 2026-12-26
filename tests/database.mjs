@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,15)
+ assert.equal(files.length,16)
  for(const file of files){
    console.log(file)
    await db.exec('begin;'+readFileSync(dir+file,'utf8')+';commit;')
@@ -201,6 +201,19 @@ try {
  console.log('OK edição, estorno parcial, comprovante, rateio, projeto e lote atômico')
  await login(b)
  assert.equal(Number(await value('select sum(net_expenses) from monthly_activity')),800)
+ await login(a)
+ const cc=await add('credit_cards','name,holder,base_limit,closing_day,due_day,automatic_closing',"'Teste','A',1000,5,12,true")
+ const bill=`select record_card_items('${g}','${cc}','[{"name":"Teste","date":"2026-10-08","amount":101,"parts":[{"position":1,"amount":50,"due":"2026-11-12"},{"position":2,"amount":51,"due":"2026-12-12"}]}]')`
+ assert.equal(await value(bill),1)
+ assert.equal(await value(`select min(closing_date)::text from card_invoices where card_id='${cc}'`),'2026-11-05')
+ await denied(bill.replace("11-12","10-12"),/posterior/)
+ await denied(bill.replace("11-12","11-13"),/Vencimento/)
+ const line=`select record_card_items('${g}','${cc}','[{"name":"OFX","source":"ofx:abc","date":"2026-10-08","amount":100,"position":2,"count":4,"parts":[{"position":1,"amount":100,"due":"2026-12-12"}]}]')`
+ assert.equal(await value(line),1)
+ await denied(line)
+ await login(b)
+ await denied(bill,/no rows/)
+ console.log('OK faturas, fechamento, vencimento, parcelas, duplicidade e titular')
  assert.ok(Number(await value('select count(*) from audit_events'))>0)
  await denied('delete from audit_events')
  await login(a)

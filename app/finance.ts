@@ -1,3 +1,4 @@
+import type { Card, Line } from "./cycle";
 import { createClient } from "@supabase/supabase-js";
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -60,6 +61,8 @@ export type Personal = {
   avatar?: string;
 };
 export type Data = {
+  cards?: Card[];
+  lines?: Line[];
   banks?: Record<string, string>;
   people?: Record<string, string>;
   parents?: Record<string, string>;
@@ -266,6 +269,10 @@ export async function loadData(preferred?: string) {
     attachments,
     splits,
     tasks,
+    cards,
+    invoices,
+    purchases,
+    installments,
   ] = await Promise.all(
     [
       "financial_accounts",
@@ -280,6 +287,10 @@ export async function loadData(preferred?: string) {
       "transaction_attachments",
       "transaction_splits",
       "project_milestones",
+      "credit_cards",
+      "card_invoices",
+      "card_purchases",
+      "installments",
     ].map(rows),
   );
   const members = await db
@@ -386,8 +397,35 @@ export async function loadData(preferred?: string) {
         100,
     ),
   }));
+  const purchaseMap = new Map(purchases.map((p) => [p.id, p]));
+  const invoiceMap = new Map(invoices.map((i) => [i.id, i]));
+  const lines: Line[] = installments.map((t) => {
+    const p = purchaseMap.get(t.purchase_id),
+      bill = invoiceMap.get(t.invoice_id);
+    return {
+      id: t.id,
+      card: t.card_id,
+      due: bill.due_date,
+      date: p.purchased_on,
+      name: p.description,
+      amount: cents(t.amount) * (p.is_credit ? 1 : -1),
+      source: p.statement_key,
+      category: categories[p.category_id] || "Outros",
+      position: p.reported_position || t.position,
+      count: p.reported_count || p.installment_count,
+    };
+  });
   localStorage.setItem(key, group);
   return {
+    cards: cards.map((c) => ({
+      id: c.id,
+      owner: c.owner_id,
+      name: c.name,
+      due: c.due_day,
+      closing: c.automatic_closing ? undefined : c.closing_day,
+      limit: cents(c.base_limit),
+    })),
+    lines,
     spaces: groups.data,
     people,
     parents,

@@ -3,6 +3,7 @@ import { useEffect, useState, useRef, type FormEvent } from "react";
 import Couple from "./couple";
 import { Avatar, Profile, ThemeButton, useAppearance } from "./profile";
 import {
+  CreditCard,
   LayoutDashboard,
   ArrowLeftRight,
   Wallet,
@@ -41,6 +42,10 @@ import {
 } from "./finance";
 import { Banking } from "./banking";
 import "./banking.css";
+import "./cards.css";
+import { Cards } from "./cards";
+import type { Batch } from "./statement";
+import type { Route } from "./import-picker";
 
 import { GoalForm } from "./goals";
 const sections = [
@@ -50,8 +55,17 @@ const sections = [
   "Metas",
   "Casal",
   "Meu perfil",
+  "Cartões",
 ];
-const icons = [LayoutDashboard, ArrowLeftRight, Wallet, Target, Users];
+const icons = [
+  LayoutDashboard,
+  ArrowLeftRight,
+  Wallet,
+  Target,
+  Users,
+  Users,
+  CreditCard,
+];
 const monthName = (key: string) =>
   new Date(key + "-01T12:00:00")
     .toLocaleDateString("pt-BR", { month: "long", year: "numeric" })
@@ -208,6 +222,7 @@ export default function Home() {
     [menu, setMenu] = useState(false);
   const [modal, setModal] = useState(""),
     [statement, setStatement] = useState("");
+  const [pending, file] = useState<Batch>();
   const [goalIndex, selectGoal] = useState(-1);
   const recovery = useRef(false);
   const today = dateKey();
@@ -289,6 +304,8 @@ export default function Home() {
   }, [data?.group, data?.user, saving, modal]);
 
   function navigate(i: number) {
+    file(undefined);
+    setModal("");
     setTab(i);
     setMenu(false);
     setStatement("");
@@ -522,7 +539,34 @@ export default function Home() {
     (s, e) => s - (e.refund ? e.amount : Math.min(e.amount, 0)),
     0,
   );
+  const route: Route = (kind, batch) => {
+    if (kind !== batch.kind) return;
+    navigate(kind === "bank" ? 1 : 6);
+    file(batch);
+    setModal(
+      kind === "card" ? "Importar fatura" : own.length ? "Importar" : "Conta",
+    );
+  };
+  async function done(next: Data, period?: string, again = false) {
+    if (isDemo) {
+      localStorage.setItem(storage, JSON.stringify(next));
+      setData(next);
+    } else await reload(next.group);
+    if (period) setMonth(period);
+    bump((v) => v + 1);
+    if (again) {
+      setModal("Importar fatura");
+      return;
+    }
+    if (modal === "Conta" && pending?.kind === "bank") {
+      setModal("Importar");
+      return;
+    }
+    file(undefined);
+    setModal("");
+  }
   function open(which: string) {
+    file(undefined);
     selectGoal(-1);
     setNotice("");
     setModal(which);
@@ -599,7 +643,8 @@ export default function Home() {
       <aside className={menu ? "visible" : ""}>
         <img width="142" src="/finelo.svg" alt="Finelo" />
         <small>Menu principal</small>
-        {sections.slice(0, 5).map((label, i) => {
+        {[0, 1, 6, 2, 3, 4].map((i) => {
+          const label = sections[i];
           const Icon = icons[i];
           return (
             <button
@@ -678,7 +723,7 @@ export default function Home() {
         <div className="content enter" key={tab}>
           <div className="heading">
             <h1>{sections[tab]}</h1>
-            {tab < 3 && (
+            {(tab < 3 || tab === 6) && (
               <div className="month">
                 <button
                   aria-label="Mês anterior"
@@ -691,7 +736,9 @@ export default function Home() {
                 </span>
                 <button
                   aria-label="Próximo mês"
-                  disabled={tab !== 1 && month >= today.slice(0, 7)}
+                  disabled={
+                    tab !== 1 && tab !== 6 && month >= today.slice(0, 7)
+                  }
                   onClick={() => setMonth(shift(month, 1))}
                 >
                   <ChevronRight />
@@ -788,32 +835,33 @@ export default function Home() {
             />
           )}
           {tab === 3 && goals}
-          <Banking
-            key={"banking-" + data.group}
-            {...{
-              data,
-              tab,
-              month,
-              money,
-              modal,
-              open,
-              statement,
-              setStatement,
-            }}
-            showAccount={(id) => {
-              navigate(1);
-              setStatement(id);
-            }}
-            done={async (next, period) => {
-              if (isDemo) {
-                localStorage.setItem(storage, JSON.stringify(next));
-                setData(next);
-              } else await reload(data.group);
-              if (period) setMonth(period);
-              bump((v) => v + 1);
-              setModal("");
-            }}
-          />
+          {tab === 6 ? (
+            <Cards
+              key={"cards-" + data.group}
+              {...{ pending, route, data, money, month, modal, open, done }}
+            />
+          ) : (
+            <Banking
+              pending={pending}
+              route={route}
+              key={"banking-" + data.group}
+              {...{
+                data,
+                tab,
+                month,
+                money,
+                modal,
+                open,
+                statement,
+                setStatement,
+              }}
+              showAccount={(id) => {
+                navigate(1);
+                setStatement(id);
+              }}
+              done={done}
+            />
+          )}
           {tab === 0 && (
             <section className="panel movements">
               <header>

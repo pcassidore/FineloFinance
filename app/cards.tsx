@@ -1,0 +1,702 @@
+import { useState, useEffect, useRef, type FormEvent } from "react";
+import { CreditCard, X, Plus } from "lucide-react";
+import { client, dateKey, type Data } from "./finance";
+import {
+  cycle,
+  invoice,
+  installment,
+  schedule,
+  type Card,
+  type Line,
+} from "./cycle";
+import { parseMoney, type Batch } from "./statement";
+import { ImportPicker, type Route } from "./import-picker";
+import { Insights } from "./insights";
+import { suggestion, icons } from "./review";
+import { detectBank } from "./classify";
+type Props = {
+  data: Data;
+  money: (v: number) => string;
+  month: string;
+  modal: string;
+  open: (s: string) => void;
+  pending?: Batch;
+  route: Route;
+  done: (next: Data, period?: string, again?: boolean) => Promise<void>;
+};
+type Purchase = {
+  name: string;
+  date: string;
+  amount: number;
+  category: string;
+  credit?: boolean;
+  source?: string;
+  position?: number;
+  count?: number;
+  parts: { amount: number; position: number; due: string }[];
+};
+const br = (d: string) => d.split("-").reverse().join("/");
+const id = () => crypto.randomUUID();
+export function Cards(props: Props) {
+  const { data, month, modal, open, pending, money } = props;
+  const cards = data.cards || [];
+  const [selected, pick] = useState(""),
+    [owner, person] = useState("");
+  const my = cards.filter((c) => c.owner === data.user);
+  const byId = (k: string) => cards.find((c) => c.id === k);
+  const card = byId(selected);
+  const title = (k: string) =>
+    k === data.user ? data.name : data.people?.[k] || "Outro integrante";
+  const visible = cards.filter(
+    (c) => (!owner || owner === c.owner) && (!card || c.id === card.id),
+  );
+  const rows = (data.lines || []).filter((l) =>
+    visible.some((c) => c.id === l.card),
+  );
+  const billed = rows
+    .filter((l) => l.due.startsWith(month))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const create =
+    modal === "Novo cartão" ||
+    (modal === "Importar fatura" && pending && !my.length);
+  return (
+    <>
+      <section className="panel ledger credit">
+        <header>
+          <h2>Faturas por vencimento</h2>
+          <div className="cardActions">
+            <button className="secondary" onClick={() => open("Novo cartão")}>
+              <Plus />
+              Cartão
+            </button>
+            <button
+              className="secondary"
+              onClick={() => open("Importar fatura")}
+            >
+              Importar fatura
+            </button>
+            {my.length > 0 && (
+              <button className="primary" onClick={() => open("Nova compra")}>
+                Nova compra
+              </button>
+            )}
+          </div>
+        </header>
+        {!cards.length ? (
+          <p>
+            Cadastre o cartão e informe o vencimento. As compras ficam na
+            fatura, separadas do saldo de débito e Pix.
+          </p>
+        ) : (
+          <>
+            <div className="duo">
+              <label>
+                Cartão
+                <select
+                  value={selected}
+                  onChange={(ev) => pick(ev.target.value)}
+                >
+                  <option value="">Todos os cartões</option>
+                  {cards
+                    .filter((c) => !owner || c.owner === owner)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} · {title(c.owner)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                Responsável
+                <select
+                  value={owner}
+                  onChange={(ev) => {
+                    person(ev.target.value);
+                    pick("");
+                  }}
+                >
+                  <option value="">Todos os integrantes</option>
+                  {[...new Set(cards.map((c) => c.owner))].map((k) => (
+                    <option key={k} value={k}>
+                      {title(k)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="accountsGrid">
+              {visible.map((c) => {
+                const bill = cycle(c, month);
+                return (
+                  <article key={c.id}>
+                    <header>
+                      <CreditCard />
+                      <strong>
+                        {c.name} · {title(c.owner)}
+                      </strong>
+                    </header>
+                    <h2>
+                      {money(
+                        0 -
+                          billed
+                            .filter((x) => x.card === c.id)
+                            .reduce((s, x) => s + x.amount, 0),
+                      )}
+                    </h2>
+                    <small>
+                      Fechamento {br(bill.closing)} · Vencimento {br(bill.due)}
+                    </small>
+                    {c.limit > 0 && (
+                      <small>Limite cadastrado · {money(c.limit)}</small>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+            <Insights
+              card
+              rows={rows.map((l) => ({
+                ...l,
+                date: l.due,
+                owner: title(byId(l.card)!.owner),
+                type: l.count > 1 ? "Crédito parcelado" : "Crédito à vista",
+              }))}
+              month={month}
+              money={money}
+            >
+              {!billed.length && <p>Sem compras nesta fatura.</p>}
+              {billed.map((l) => {
+                const Icon = icons[l.category] || CreditCard;
+                return (
+                  <article className="movement enter" key={l.id}>
+                    <i className="tone0">
+                      <Icon />
+                    </i>
+                    <div>
+                      <strong>{l.name}</strong>
+                      <small>
+                        {br(l.date)} · {byId(l.card)?.name} · {l.category}
+                      </small>
+                      <small>
+                        {l.amount > 0
+                          ? "Crédito"
+                          : l.count > 1
+                            ? "Parcela " + l.position + "/" + l.count
+                            : "À vista"}{" "}
+                        · Vence em {br(l.due)}
+                      </small>
+                    </div>
+                    <b>{money(l.amount)}</b>
+                  </article>
+                );
+              })}
+            </Insights>
+          </>
+        )}
+      </section>
+      {modal && (
+        <CardForm
+          key={modal + (pending?.digest || "") + (create ? "new" : "")}
+          {...props}
+          create={!!create}
+          selected={selected}
+          pick={(v) => {
+            pick(v);
+            person("");
+          }}
+        />
+      )}
+    </>
+  );
+}
+function CardForm({
+  data,
+  month,
+  money,
+  open,
+  modal,
+  pending,
+  route,
+  done,
+  create,
+  selected,
+  pick,
+}: Props & { create: boolean; selected: string; pick: (v: string) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const close = () => open("");
+  const batch = pending?.kind === "card" ? pending : undefined;
+  const cards = (data.cards || []).filter((c) => c.owner === data.user);
+  const bank = batch ? detectBank(batch.filename, batch.header) : "";
+  const matches = cards.filter(
+    (c) => bank && c.name.toLowerCase().includes(bank.toLowerCase()),
+  );
+  const [chosen, choose] = useState(
+    matches.length === 1
+      ? matches[0].id
+      : cards.find((c) => c.id === selected)?.id || cards[0]?.id || "",
+  );
+  const card = cards.find((c) => c.id === chosen);
+  const [manual, toggle] = useState(false),
+    [due, day] = useState(""),
+    [closing, cut] = useState("");
+  const [date, when] = useState(dateKey()),
+    [count, parts] = useState(1),
+    [amount, price] = useState("");
+  const [error, warn] = useState(""),
+    [busy, save] = useState(false);
+  const [skip, exclude] = useState<number[]>([]);
+  const [categories, assign] = useState<Record<number, string>>({});
+  const [positive, invert] = useState(batch?.fmt !== "ofx");
+  const [fixed, override] = useState("");
+  const [confirmed, confirm] = useState(false);
+  const existing = (data.lines || []).filter((l) => l.card === chosen);
+  const preview =
+    batch && card
+      ? batch.rows.map((r, i) => {
+          const { position, count } = installment(r.name);
+          const bill = fixed
+            ? cycle(card, fixed)
+            : invoice(card, r.date, position);
+          const value = positive ? -r.amount : r.amount;
+          const category = categories[i] ?? suggestion(data, r.name);
+          const payment =
+            /pagamento (recebido|de fatura|da fatura|efetuado)|pagto fatura|payment received/i.test(
+              r.name,
+            );
+          const duplicate =
+            existing.some((l) => l.source === r.source) ||
+            batch.rows.slice(0, i).some((x) => x.source === r.source);
+          const possible = existing.some(
+            (l) =>
+              l.amount === value && l.due === bill.due && l.date === r.date,
+          );
+          const reason = payment
+            ? "Pagamento de fatura · ignorado"
+            : duplicate
+              ? "Já importado"
+              : r.date > bill.closing
+                ? "Data após o fechamento"
+                : possible
+                  ? "Possível duplicidade"
+                  : "";
+          const blocked =
+            (!!reason && !possible) ||
+            payment ||
+            duplicate ||
+            r.date > bill.closing;
+          return {
+            ...r,
+            category,
+            position,
+            count,
+            value,
+            bill,
+            reason,
+            blocked,
+            included:
+              !blocked &&
+              !skip.includes(i) &&
+              (!possible || skip.includes(-i - 1)),
+          };
+        })
+      : [];
+  const options = Object.entries(data.categories).map(([k, n]) => (
+    <option key={k} value={k}>
+      {n}
+    </option>
+  ));
+  const importing = modal === "Importar fatura";
+  async function submit(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    if (busy) return;
+    const fields = new FormData(ev.currentTarget),
+      get = (key: string) => String(fields.get(key) || "").trim();
+    const next = structuredClone(data);
+    save(true);
+    warn("");
+    try {
+      if (create) {
+        const limit = get("limit") ? parseMoney(get("limit")) : 0;
+        if (!get("name") || limit < 0 || !due || (manual && !closing))
+          throw Error("Confira o nome, o limite e as datas.");
+        const c: Card = {
+          id: id(),
+          name: get("name"),
+          limit,
+          due: Number(due),
+          closing: manual ? Number(closing) : undefined,
+          owner: data.user,
+        };
+        if (data.user !== "demo") {
+          const result = await client!.from("credit_cards").insert({
+            id: c.id,
+            group_id: data.group,
+            name: c.name,
+            holder: data.name,
+            base_limit: c.limit / 100,
+            due_day: c.due,
+            automatic_closing: !manual,
+            closing_day: c.closing || Number(cycle(c, month).closing.slice(-2)),
+          });
+          if (result.error) throw result.error;
+        }
+        next.cards = [...(data.cards || []), c];
+        pick(c.id);
+        await done(next, undefined, !!batch);
+        return;
+      }
+      if (!card) throw Error("Selecione um cartão.");
+      let items: Purchase[];
+      if (importing) {
+        if (!batch || batch.kind !== "card" || !confirmed)
+          throw Error("Confirme os dados da fatura.");
+        items = preview
+          .filter((x) => x.included)
+          .map((r) => ({
+            name: r.name,
+            source: r.source,
+            date: r.date,
+            amount: Math.abs(r.value),
+            credit: r.value > 0,
+            category: r.category,
+            position: r.position,
+            count: r.count,
+            parts: [
+              { amount: Math.abs(r.value), position: 1, due: r.bill.due },
+            ],
+          }));
+        if (!items.length) throw Error("Não há lançamentos selecionados.");
+      } else {
+        if (!get("name")) throw Error("Informe a descrição.");
+        const cents = parseMoney(amount);
+        items = [
+          {
+            name: get("name"),
+            date,
+            amount: cents,
+            category: get("category"),
+            parts: schedule(card, date, cents, count),
+          },
+        ];
+      }
+      if (data.user !== "demo") {
+        const { error } = await client!.rpc("record_card_items", {
+          g: data.group,
+          card: chosen,
+          items,
+        });
+        if (error) throw error;
+      }
+      const lines: Line[] = items.flatMap((item) =>
+        item.parts.map((p) => ({
+          id: id(),
+          card: chosen,
+          name: item.name,
+          date: item.date,
+          amount: item.credit ? p.amount : -p.amount,
+          category: data.categories[item.category] || "Outros",
+          due: p.due,
+          source: item.source,
+          position: item.position || p.position,
+          count: item.count || item.parts.length,
+        })),
+      );
+      next.lines = [...(data.lines || []), ...lines];
+      pick(chosen);
+      await done(next, lines[0].due.slice(0, 7));
+    } catch (e) {
+      warn(
+        (e as { code?: string }).code === "23505"
+          ? "Uma linha já foi importada ou a fatura está encerrada. Confira a seleção."
+          : e instanceof Error
+            ? e.message
+            : "Não foi possível salvar. Confira o cartão e a fatura.",
+      );
+    } finally {
+      save(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className="editor"
+      onCancel={(ev) => {
+        ev.preventDefault();
+        if (!busy) close();
+      }}
+    >
+      <form onSubmit={submit}>
+        <header>
+          <h2>{create ? "Novo cartão" : modal}</h2>
+          <button
+            type="button"
+            aria-label="Fechar"
+            disabled={busy}
+            onClick={close}
+          >
+            <X />
+          </button>
+        </header>
+        {create ? (
+          <>
+            {batch && (
+              <p>Cadastre o cartão para continuar a revisão do arquivo.</p>
+            )}
+            <label>
+              Nome do cartão
+              <input
+                name="name"
+                required
+                maxLength={70}
+                placeholder="Ex. Nubank"
+                defaultValue={bank}
+              />
+            </label>
+            <div className="duo">
+              <label>
+                Dia do vencimento
+                <input
+                  name="due"
+                  type="number"
+                  min={1}
+                  max={31}
+                  required
+                  value={due}
+                  onChange={(e) => day(e.target.value)}
+                />
+              </label>
+              <label>
+                Limite (R$) · opcional
+                <input name="limit" inputMode="decimal" placeholder="0,00" />
+              </label>
+            </div>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={manual}
+                onChange={(e) => toggle(e.target.checked)}
+              />
+              Informar dia exato de fechamento
+            </label>
+            {manual ? (
+              <label>
+                Dia do fechamento
+                <input
+                  name="closing"
+                  type="number"
+                  min={1}
+                  max={31}
+                  required
+                  value={closing}
+                  onChange={(e) => cut(e.target.value)}
+                />
+              </label>
+            ) : (
+              <p>A fatura fecha 7 dias corridos antes do vencimento.</p>
+            )}
+            <small>
+              Compras no dia do fechamento entram na fatura atual. Em meses
+              curtos, usamos o último dia disponível.
+            </small>
+          </>
+        ) : importing && !batch ? (
+          <ImportPicker card route={route} close={close} />
+        ) : (
+          <>
+            <label>
+              Cartão de crédito
+              <select
+                required
+                value={chosen}
+                onChange={(e) => {
+                  choose(e.target.value);
+                  confirm(false);
+                  exclude([]);
+                }}
+              >
+                {cards.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {batch && importing ? (
+              <>
+                {bank && <strong>Banco sugerido · {bank}</strong>}
+                <p>
+                  {batch.rows.length} registros · {batch.zero} zerados
+                  ignorados. Cada linha representa apenas a parcela cobrada.
+                  Confira sinais e vencimentos.
+                </p>
+                {batch.ignored > 0 && (
+                  <p>{batch.ignored} linhas de PDF não reconhecidas.</p>
+                )}
+                <label>
+                  Como aparecem as compras?
+                  <select
+                    value={positive ? "positive" : "negative"}
+                    onChange={(ev) => {
+                      invert(ev.target.value === "positive");
+                      confirm(false);
+                      exclude([]);
+                    }}
+                  >
+                    <option value="negative">Valores negativos</option>
+                    <option value="positive">Valores positivos</option>
+                  </select>
+                </label>
+                <label>
+                  Fatura de destino · opcional
+                  <input
+                    type="month"
+                    value={fixed}
+                    onChange={(ev) => {
+                      override(ev.target.value);
+                      confirm(false);
+                      exclude([]);
+                    }}
+                  />
+                </label>
+                <small>
+                  Deixe em branco para calcular pela data de compra e pelo
+                  número da parcela. Se o banco usa a data de lançamento,
+                  escolha o mês do vencimento.
+                </small>
+                <div className="reviewList">
+                  {preview.map((r, i) => (
+                    <div key={i} className="previewLine">
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={r.included}
+                          disabled={r.blocked}
+                          onChange={(ev) => {
+                            const fresh = skip.filter(
+                              (n) => n !== i && n !== -i - 1,
+                            );
+                            exclude([...fresh, ev.target.checked ? -i - 1 : i]);
+                            confirm(false);
+                          }}
+                        />
+                        <span>
+                          {r.name} · {money(r.value)}
+                          <small>
+                            {br(r.date)} · {r.position}/{r.count} · vence{" "}
+                            {br(r.bill.due)}
+                          </small>
+                          {r.reason && <small>{r.reason}</small>}
+                        </span>
+                      </label>
+                      <select
+                        aria-label={"Categoria de " + r.name}
+                        value={r.category}
+                        onChange={(ev) =>
+                          assign({ ...categories, [i]: ev.target.value })
+                        }
+                      >
+                        <option value="">Outros</option>
+                        {options}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+                <label className="check">
+                  <input
+                    required
+                    type="checkbox"
+                    checked={confirmed}
+                    onChange={(ev) => confirm(ev.target.checked)}
+                  />
+                  Conferi o cartão, os valores e as faturas
+                </label>
+              </>
+            ) : (
+              <>
+                <label>
+                  Descrição
+                  <input name="name" required maxLength={200} />
+                </label>
+                <div className="duo">
+                  <label>
+                    Valor total (R$)
+                    <input
+                      inputMode="decimal"
+                      required
+                      name="amount"
+                      value={amount}
+                      onChange={(e) => price(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Parcelas
+                    <input
+                      type="number"
+                      min={1}
+                      max={120}
+                      required
+                      name="parts"
+                      value={count || ""}
+                      onChange={(e) => parts(Number(e.target.value))}
+                    />
+                  </label>
+                </div>
+                <label>
+                  Data da compra
+                  <input
+                    name="date"
+                    required
+                    type="date"
+                    max={dateKey()}
+                    value={date}
+                    onChange={(e) => when(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Categoria
+                  <select name="category">
+                    <option value="">Outros</option>
+                    {options}
+                  </select>
+                </label>
+                {date &&
+                  card &&
+                  count >= 1 &&
+                  count <= 120 &&
+                  Number.isInteger(count) && (
+                    <div className="routeBox">
+                      <strong>
+                        Primeira fatura · {br(invoice(card, date).due)}
+                      </strong>
+                      <small>
+                        Fecha em {br(invoice(card, date).closing)}
+                        {count > 1 &&
+                          " · Última parcela em " +
+                            br(invoice(card, date, count).due)}
+                      </small>
+                    </div>
+                  )}
+              </>
+            )}
+          </>
+        )}
+        {(create || !importing || batch) && (
+          <button disabled={busy} className="primary">
+            {busy
+              ? "Salvando…"
+              : create
+                ? "Salvar cartão"
+                : importing
+                  ? "Importar selecionados"
+                  : "Salvar compra"}
+          </button>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </form>
+    </dialog>
+  );
+}

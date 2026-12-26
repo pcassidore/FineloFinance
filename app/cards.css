@@ -1,0 +1,116 @@
+.credit .duo,
+.credit .accountsGrid,
+.flowStats,
+.report section {
+  margin: 18px 0;
+}
+.cardActions,
+.flowStats span,
+.credit header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cardActions button {
+  padding: 10px 13px;
+}
+.flowStats {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.25fr;
+  gap: 12px;
+}
+.flowStats > div,
+.summaryLink,
+.routeBox,
+.report {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.routeBox,
+.summaryLink,
+.flowStats > div {
+  display: grid;
+  gap: 8px;
+  align-content: center;
+  text-align: left;
+}
+.flowStats b {
+  font-size: clamp(16px, 1.45vw, 23px);
+  letter-spacing: -0.4px;
+}
+.flowStats > div:first-child svg {
+  color: var(--green);
+}
+.flowStats > div:nth-child(2) svg {
+  color: #e27756;
+}
+.summaryLink {
+  color: white;
+  background: linear-gradient(112deg, #084336, #0c3147);
+  border-color: transparent;
+  transition: filter 0.18s;
+}
+.summaryLink:hover {
+  filter: brightness(1.15);
+}
+.summaryLink span {
+  justify-content: space-between;
+}
+.ledger .summaryLink small {
+  color: #8cf4cf;
+  margin: 0;
+}
+.rank {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.rank > *:not(:first-child) {
+  text-align: right;
+}
+.rank .track {
+  margin-bottom: 0;
+}
+.rank .bar0 {
+  height: 100%;
+  background: var(--green);
+}
+aside {
+  overflow-y: auto;
+}
+@media (max-width: 660px) {
+  .flowStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .summaryLink {
+    grid-column: 1/-1;
+  }
+  .flowStats > div,
+  .summaryLink,
+  .report {
+    padding: 11px;
+  }
+  .rank {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .cardActions {
+    gap: 5px;
+  }
+  .credit .duo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .credit .cardActions button {
+    padding: 8px;
+    font-size: 12px;
+  }
+}

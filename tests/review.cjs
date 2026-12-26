@@ -44,6 +44,7 @@ const { chromium } = require("playwright"),
         mimeType: "application/pdf",
         buffer: pdf,
       });
+      await click("Abrir em Movimentações");
       await p
         .getByText(/Banco sugerido|PDF sem|Não encontrei|worker|invalid/i)
         .first()

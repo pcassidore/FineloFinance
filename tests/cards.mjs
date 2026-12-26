@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { invoice, cycle, schedule, installment } from "../app/cycle.ts";
+import { parseStatement, identify } from "../app/statement.ts";
+const card = { due: 12 };
+assert.deepEqual(invoice(card, "2026-10-08"), {
+  closing: "2026-11-05",
+  due: "2026-11-12",
+});
+assert.equal(invoice(card, "2026-10-05").due, "2026-10-12");
+assert.equal(invoice(card, "2026-10-08", 3).due, "2027-01-12");
+assert.equal(invoice({ ...card, closing: 9 }, "2026-10-08").due, "2026-10-12");
+assert.equal(invoice({ due: 2 }, "2026-12-31").due, "2027-02-02");
+assert.equal(cycle({ due: 31 }, "2028-02").closing, "2028-02-22");
+assert.equal(cycle({ due: 3, closing: 26 }, "2027-01").closing, "2026-12-26");
+assert.deepEqual(
+  schedule(card, "2026-10-08", 10000, 3).map((p) => p.amount),
+  [3333, 3333, 3334],
+);
+assert.deepEqual(installment("Loja - Parcela 02/10"), {
+  position: 2,
+  count: 10,
+});
+const raw =
+  "<OFX><CREDITCARDMSGSRSV1><CCSTMTRS><STMTTRN><DTPOSTED>20261008<TRNAMT>0.00<STMTTRN><DTPOSTED>20261008<TRNAMT>-32.55<FITID>ABC<MEMO>Loja";
+const batch = await parseStatement(new File([raw], "Nubank_2026-05-12.ofx"));
+assert.equal(batch.kind, "card");
+assert.equal(batch.rows.length, 1);
+assert.equal(batch.zero, 1);
+assert.equal(identify("extrato.ofx", "<BANKACCTFROM>"), "bank");
+assert.equal(identify("extrato.ofx", raw + "<BANKACCTFROM>"), "mixed");
+assert.equal(identify("teste.csv", "date,title,amount"), "card");
+const csv = await parseStatement(new File([
+  "Data;Descrição;Valor;Parcela;Total de parcelas\n08/10/2026;Loja;9,99;2;6",
+], "extrato.csv"));
+assert.equal(csv.kind, "card");
+assert.deepEqual(installment(csv.rows[0].name), { position: 2, count: 6 });
+console.log(
+  "OK faturas, parcelas, centavos, anos, OFX e separação dos extratos",
+);

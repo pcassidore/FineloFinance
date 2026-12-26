@@ -75,6 +75,7 @@ const { chromium } = require("playwright"),
         mimeType: "text/csv",
         buffer: Buffer.from("Data;Descrição;Valor\n" + a.date + ";Pix;90,30"),
       });
+      await click("Abrir em Movimentações");
       await click("Importar selecionados");
       await p.getByText("Pix", { exact: true }).waitFor();
       assert.equal((await data()).entries[0].amount, 9030);

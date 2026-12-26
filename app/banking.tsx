@@ -1,6 +1,8 @@
 import { Review, icons, suggestion, keyFor } from "./review";
 import { detectBank } from "./classify";
-import { readPDF } from "./pdf-statement";
+import { ImportPicker, type Route } from "./import-picker";
+import { Insights, payment } from "./insights";
+import type { Batch } from "./statement";
 import { Wallet } from "lucide-react";
 import { useState, useRef, useEffect, type FormEvent } from "react";
 import {
@@ -20,9 +22,11 @@ import {
   type Entry,
   type Account,
 } from "./finance";
-import { parseStatement, parseMoney, hash } from "./statement";
+import { parseMoney, hash } from "./statement";
 
 type Props = {
+  pending?: Batch;
+  route: Route;
   data: Data;
   tab: number;
   month: string;
@@ -131,10 +135,9 @@ export function Banking(props: Props) {
     refund(base);
     open(which);
   }
-  const list = data.entries
+  const matching = data.entries
     .filter(
       (e) =>
-        e.date.startsWith(month) &&
         (!statement || e.account === statement) &&
         (!status || status === (e.state || "posted")) &&
         (!type || type === typeOf(e)) &&
@@ -147,6 +150,7 @@ export function Banking(props: Props) {
         ),
     )
     .sort((a, b) => b.date.localeCompare(a.date));
+  const list = matching.filter((e) => e.date.startsWith(month));
   const net = (planned: boolean) =>
     list.reduce(
       (sum, e) =>
@@ -245,7 +249,7 @@ export function Banking(props: Props) {
       {tab === 1 && (
         <section className="panel ledger">
           <header>
-            <h2>Extrato mensal</h2>
+            <h2>Conta · Débito e Pix</h2>
             {data.accounts.some(
               (a) => a.owner === data.user && !a.archived,
             ) && (
@@ -300,157 +304,176 @@ export function Banking(props: Props) {
               {options(data.people || { [data.user]: data.name })}
             </select>
           </div>
-          <div className="net" key={month}>
-            <span>
-              Realizado <b>{money(net(false))}</b>
-            </span>
-            <span>
-              Previsto em aberto <b>{money(net(true))}</b>
-            </span>
-            {statement && (
+          <Insights
+            month={month}
+            money={money}
+            rows={matching
+              .filter(
+                (e) =>
+                  (!e.state || e.state === "posted") &&
+                  (!e.internal || !!statement),
+              )
+              .map((e) => ({
+                ...e,
+                owner:
+                  account(e.account)?.owner === data.user
+                    ? data.name
+                    : owner(account(e.account)),
+                type: payment(e.name),
+              }))}
+          >
+            <div className="net" key={month}>
               <span>
-                Saldo da conta <b>{money(balance(data, month, statement))}</b>
+                Previsto em aberto <b>{money(net(true))}</b>
               </span>
+              {statement && (
+                <span>
+                  Saldo da conta <b>{money(balance(data, month, statement))}</b>
+                </span>
+              )}
+            </div>
+            <Review
+              {...{ data, list, month, checked, money }}
+              set={setChecked}
+              done={props.done}
+            />
+            {!list.length && (
+              <p>Nenhuma movimentação encontrada neste período e filtros.</p>
             )}
-          </div>
-          <Review
-            {...{ data, list, month, checked, money }}
-            set={setChecked}
-            done={props.done}
-          />
-          {!list.length && (
-            <p>Nenhuma movimentação encontrada neste período e filtros.</p>
-          )}
-          {list.map((e) => {
-            const a = account(e.account),
-              can = a?.owner === data.user && !e.locked;
-            const guessed =
-              !e.categoryId && e.origin === "import"
-                ? suggestion(data, e.name)
-                : "";
-            const Icon =
-              icons[data.categories[guessed] || e.category] ||
-              (e.internal
-                ? ArrowLeftRight
-                : e.amount > 0
-                  ? ArrowDownLeft
-                  : ArrowUpRight);
-            const pair =
-              e.transfer &&
-              data.entries.find(
-                (x) => x.transfer === e.transfer && x.id !== e.id,
-              );
-            const refunded = data.entries
-              .filter((r) => r.refund === e.id)
-              .reduce((s, r) => s + r.amount, 0);
-            return (
-              <article
-                className="movement enter"
-                key={e.id + e.date + e.amount}
-              >
-                <i className={e.amount > 0 ? "tone0" : "tone1"}>
-                  <Icon />
-                </i>
-                <div>
-                  <div className="checkName">
-                    {can && (
-                      <input
-                        type="checkbox"
-                        aria-label={"Selecionar " + e.name}
-                        checked={checked.includes(keyFor(e))}
-                        onChange={(ev) =>
-                          setChecked(
-                            ev.target.checked
-                              ? [...checked, keyFor(e)]
-                              : checked.filter((k) => k !== keyFor(e)),
-                          )
-                        }
-                      />
-                    )}
-                    <strong>{e.name}</strong>
-                  </div>
-                  {guessed && (
-                    <small className="positive">
-                      Sugestão · {data.categories[guessed]}
-                    </small>
-                  )}
-                  <small>
-                    {br(e.date)} · {a && label(a)}{" "}
-                    {pair
-                      ? (e.amount > 0 ? "← " : "→ ") +
-                        account(pair.account)?.name
-                      : "· " + e.category}{" "}
-                    · {owner(a)}
-                    {e.shared ? " · Compartilhado" : ""}
-                    {e.portion ? " · Outra parte " + money(e.portion) : ""}
-                  </small>
-                  <small>
-                    {flows[typeOf(e)]} · {states[e.state || "posted"]}
-                    {e.state === "planned" && e.date < dateKey()
-                      ? " em atraso"
-                      : ""}{" "}
-                    ·{" "}
-                    {e.origin === "import"
-                      ? "Extrato"
-                      : e.origin === "integration"
-                        ? "Integração"
-                        : e.locked
-                          ? "Fatura"
-                          : "Manual"}
-                    {e.project
-                      ? " · " +
-                        data.goals.find(
-                          (g, i) => (g.id || String(i)) === e.project,
-                        )?.name
-                      : ""}
-                    {refunded ? " · Estornado " + money(refunded) : ""}
-                  </small>
-                </div>
-                <div className="actions">
-                  <b className={e.amount > 0 ? "positive" : ""}>
-                    {money(e.amount)}
-                  </b>
+            {list.map((e) => {
+              const a = account(e.account),
+                can = a?.owner === data.user && !e.locked;
+              const guessed =
+                !e.categoryId && e.origin === "import"
+                  ? suggestion(data, e.name)
+                  : "";
+              const Icon =
+                icons[data.categories[guessed] || e.category] ||
+                (e.internal
+                  ? ArrowLeftRight
+                  : e.amount > 0
+                    ? ArrowDownLeft
+                    : ArrowUpRight);
+              const pair =
+                e.transfer &&
+                data.entries.find(
+                  (x) => x.transfer === e.transfer && x.id !== e.id,
+                );
+              const refunded = data.entries
+                .filter((r) => r.refund === e.id)
+                .reduce((s, r) => s + r.amount, 0);
+              return (
+                <article
+                  className="movement enter"
+                  key={e.id + e.date + e.amount}
+                >
+                  <i className={e.amount > 0 ? "tone0" : "tone1"}>
+                    <Icon />
+                  </i>
                   <div>
-                    {(e.photo || e.receipt) && (
-                      <button
-                        title="Baixar comprovante"
-                        aria-label="Baixar comprovante"
-                        onClick={() => download(e)}
-                      >
-                        <Paperclip />
-                      </button>
+                    <div className="checkName">
+                      {can && (
+                        <input
+                          type="checkbox"
+                          aria-label={"Selecionar " + e.name}
+                          checked={checked.includes(keyFor(e))}
+                          onChange={(ev) =>
+                            setChecked(
+                              ev.target.checked
+                                ? [...checked, keyFor(e)]
+                                : checked.filter((k) => k !== keyFor(e)),
+                            )
+                          }
+                        />
+                      )}
+                      <strong>{e.name}</strong>
+                    </div>
+                    {guessed && (
+                      <small className="positive">
+                        Sugestão · {data.categories[guessed]}
+                      </small>
                     )}
-                    {can &&
-                      typeOf(e) === "expense" &&
-                      (e.state || "posted") === "posted" &&
-                      refunded < -e.amount && (
+                    <small>
+                      {br(e.date)} · {a && label(a)}{" "}
+                      {pair
+                        ? (e.amount > 0 ? "← " : "→ ") +
+                          account(pair.account)?.name
+                        : "· " + e.category}{" "}
+                      · {owner(a)}
+                      {e.shared ? " · Compartilhado" : ""}
+                      {e.portion ? " · Outra parte " + money(e.portion) : ""}
+                    </small>
+                    <small>
+                      {flows[typeOf(e)]} · {states[e.state || "posted"]}
+                      {e.state === "planned" && e.date < dateKey()
+                        ? " em atraso"
+                        : ""}{" "}
+                      ·{" "}
+                      {e.origin === "import"
+                        ? "Extrato"
+                        : e.origin === "integration"
+                          ? "Integração"
+                          : e.locked
+                            ? "Fatura"
+                            : "Manual"}
+                      {e.project
+                        ? " · " +
+                          data.goals.find(
+                            (g, i) => (g.id || String(i)) === e.project,
+                          )?.name
+                        : ""}
+                      {refunded ? " · Estornado " + money(refunded) : ""}
+                    </small>
+                  </div>
+                  <div className="actions">
+                    <b className={e.amount > 0 ? "positive" : ""}>
+                      {money(e.amount)}
+                    </b>
+                    <div>
+                      {(e.photo || e.receipt) && (
                         <button
-                          className="link"
-                          onClick={() => begin("Estorno", undefined, e)}
+                          title="Baixar comprovante"
+                          aria-label="Baixar comprovante"
+                          onClick={() => download(e)}
                         >
-                          Estornar
+                          <Paperclip />
                         </button>
                       )}
-                    {can && !refunded && (
-                      <button
-                        className="link"
-                        aria-label={"Editar " + e.name}
-                        onClick={() =>
-                          begin("Lançamento", pair && e.amount > 0 ? pair : e)
-                        }
-                      >
-                        {e.state === "planned" ? "Efetivar / editar" : "Editar"}
-                      </button>
-                    )}
+                      {can &&
+                        typeOf(e) === "expense" &&
+                        (e.state || "posted") === "posted" &&
+                        refunded < -e.amount && (
+                          <button
+                            className="link"
+                            onClick={() => begin("Estorno", undefined, e)}
+                          >
+                            Estornar
+                          </button>
+                        )}
+                      {can && !refunded && (
+                        <button
+                          className="link"
+                          aria-label={"Editar " + e.name}
+                          onClick={() =>
+                            begin("Lançamento", pair && e.amount > 0 ? pair : e)
+                          }
+                        >
+                          {e.state === "planned"
+                            ? "Efetivar / editar"
+                            : "Editar"}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </article>
-            );
-          })}
+                </article>
+              );
+            })}
+          </Insights>
         </section>
       )}
-      {modal && modal !== "Meta" && (
+      {["Conta", "Importar", "Lançamento", "Estorno"].includes(modal) && (
         <Editor
+          key={modal + (props.pending?.digest || "")}
           {...props}
           row={editing}
           original={original}
@@ -473,6 +496,8 @@ export function Banking(props: Props) {
 }
 
 function Editor({
+  pending,
+  route,
   data,
   month,
   modal,
@@ -504,8 +529,16 @@ function Editor({
         x.id === pair?.account ||
         x.id === original?.account),
   );
+  const initial = importing && pending?.kind === "bank" ? pending : undefined;
+  const hint = initial ? detectBank(initial.filename, initial.header) : "";
+  const candidates = own.filter(
+    (x) =>
+      hint && norm(data.banks?.[x.bank || ""] || x.name).includes(norm(hint)),
+  );
+  const initialAccount = candidates.length === 1 ? candidates[0].id : undefined;
   const [account, choose] = useState(
-    e?.account ||
+    initialAccount ||
+      e?.account ||
       original?.account ||
       own.find((x) => x.id === statement)?.id ||
       own[0]?.id ||
@@ -524,8 +557,17 @@ function Editor({
   const [busy, saving] = useState(false),
     [message, warn] = useState(""),
     [removing, remove] = useState(false);
-  const [batch, preview] =
-    useState<Awaited<ReturnType<typeof parseStatement>>>();
+  const [batch, preview] = useState<Batch | undefined>(() =>
+    initial
+      ? {
+          ...initial,
+          rows: initial.rows.map((r) => ({
+            ...r,
+            categoryId: suggestion(data, r.name),
+          })),
+        }
+      : undefined,
+  );
   const [skip, exclude] = useState<number[]>([]);
   const [bank, setBank] = useState(a?.bank || ""),
     [category, setCategory] = useState(
@@ -549,7 +591,10 @@ function Editor({
             ? "0,00"
             : "",
   );
-  const [bankHint, hintBank] = useState("");
+  const bankHint = hint;
+  useEffect(() => {
+    if (initial) propose(initial, account);
+  }, []);
   function propose(result: NonNullable<typeof batch>, id: string) {
     exclude(
       result.rows.flatMap((r, i) =>
@@ -647,7 +692,8 @@ function Editor({
     }
     try {
       if (importing) {
-        if (!batch) throw Error("Selecione um extrato.");
+        if (!batch || batch.kind !== "bank")
+          throw Error("Escolha um extrato de conta.");
         const items = batch.rows.filter(
           (r, i) =>
             !skip.includes(i) &&
@@ -972,44 +1018,10 @@ function Editor({
             )}
             {importing ? (
               <>
-                <p>
-                  Selecione PDF com texto, OFX ou CSV com as colunas Data,
-                  Descrição e Valor. Use valores negativos para despesas.
-                  Confira as linhas antes de importar.
-                </p>
-                <label>
-                  Arquivo do banco
-                  <input
-                    disabled={busy}
-                    type="file"
-                    accept=".csv,.ofx,.pdf"
-                    onChange={async (ev) => {
-                      const f = ev.target.files?.[0];
-                      preview(undefined);
-                      warn("");
-                      if (!f) return;
-                      try {
-                        saving(true);
-                        const result = await parseStatement(f, readPDF);
-                        const bank = detectBank(f.name, result.header);
-                        hintBank(bank);
-                        const candidates = matches(bank);
-                        const dest =
-                          candidates.length === 1 ? candidates[0].id : account;
-                        choose(dest);
-                        result.rows.forEach((r) => {
-                          r.categoryId = suggestion(data, r.name);
-                        });
-                        preview(result);
-                        propose(result, dest);
-                      } catch (err) {
-                        warn((err as Error).message);
-                      } finally {
-                        saving(false);
-                      }
-                    }}
-                  />
-                </label>
+                {!batch && <ImportPicker route={route} close={close} />}
+                {batch && batch.zero > 0 && (
+                  <p>{batch.zero} registros zerados ignorados.</p>
+                )}
                 {batch && (
                   <>
                     <div>
@@ -1352,15 +1364,17 @@ function Editor({
           </>
         )}
         {message && <span role="alert">{message}</span>}
-        <button className="primary" disabled={busy || (importing && !batch)}>
-          {busy
-            ? "Aguarde…"
-            : removing
-              ? "Confirmar exclusão"
-              : importing
-                ? "Importar selecionados"
-                : "Salvar"}
-        </button>
+        {(!importing || batch) && (
+          <button className="primary" disabled={busy}>
+            {busy
+              ? "Aguarde…"
+              : removing
+                ? "Confirmar exclusão"
+                : importing
+                  ? "Importar selecionados"
+                  : "Salvar"}
+          </button>
+        )}
         {row && (
           <button
             type="button"

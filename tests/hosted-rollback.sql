@@ -31,6 +31,10 @@ begin
  movement:=public.save_goal(g,null,'Teste',100,current_date,'[]');
  perform public.save_goal(g,movement,'Teste',1100,current_date,jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'name','Tarefa')));
  if not exists(select from public.projects where id=movement and jsonb_array_length(target_history)=1) then raise exception 'goal'; end if;
+ insert into public.credit_cards(group_id,name,holder,base_limit,closing_day,due_day,automatic_closing) values(g,'Teste','Exemplo',0,5,12,true) returning id into movement;
+ perform public.record_card_items(g,movement,'[{"name":"Compra","date":"2026-10-08","amount":300,"parts":[{"amount":150,"position":1,"due":"2026-11-12"},{"amount":150,"position":2,"due":"2026-12-12"}]}]');
+ if not exists(select from public.card_invoices where card_id=movement and due_date='2026-11-12' and closing_date='2026-11-05') then raise exception 'invoice'; end if;
+ if (select sum(amount) from public.installments where card_id=movement)<>3 then raise exception 'installments'; end if;
  perform public.invite_partner(g,b::text||'@example.invalid');
  perform set_config('request.jwt.claim.sub',b::text,true);
  insert into public.users values(b,'Test B');
