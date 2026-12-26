@@ -39,6 +39,8 @@ import {
   balance,
   type Data,
 } from "./finance";
+import { Banking } from "./banking";
+import "./banking.css";
 
 const sections = [
   "Visão geral",
@@ -204,8 +206,7 @@ export default function Home() {
     [masked, setMasked] = useState(false),
     [menu, setMenu] = useState(false);
   const [modal, setModal] = useState(""),
-    [income, setIncome] = useState(false),
-    [search, setSearch] = useState("");
+    [statement, setStatement] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const recovery = useRef(false);
   const today = dateKey();
@@ -286,13 +287,13 @@ export default function Home() {
     };
   }, [data?.group, data?.user, saving, modal]);
   useEffect(() => {
-    if (modal) dialog.current?.showModal();
+    if (modal === "Meta") dialog.current?.showModal();
     else dialog.current?.close();
   }, [modal]);
   function navigate(i: number) {
     setTab(i);
     setMenu(false);
-    setSearch("");
+    setStatement("");
     setNotice("");
   }
   async function exit() {
@@ -504,19 +505,27 @@ export default function Home() {
   }
 
   const isDemo = data.user === "demo";
-  const own = data.accounts.filter((a) => a.owner === data.user);
+  const own = data.accounts.filter((a) => a.owner === data.user && !a.archived);
   const money = (n: number) => (masked ? hidden : reais(n));
   const list = data.entries
-    .filter((e) => e.date.startsWith(month) && !e.internal)
+    .filter(
+      (e) =>
+        e.date.startsWith(month) &&
+        !e.internal &&
+        (!e.state || e.state === "posted"),
+    )
     .sort((a, b) => b.date.localeCompare(a.date));
-  const filtered = list.filter((e) =>
-    (e.name + " " + e.category).toLowerCase().includes(search.toLowerCase()),
+  const filtered = list;
+  const incoming = list.reduce(
+    (s, e) => s + (e.refund ? 0 : Math.max(e.amount, 0)),
+    0,
   );
-  const incoming = list.reduce((s, e) => s + Math.max(0, e.amount), 0),
-    outgoing = list.reduce((s, e) => s - Math.min(0, e.amount), 0);
+  const outgoing = list.reduce(
+    (s, e) => s - (e.refund ? e.amount : Math.min(e.amount, 0)),
+    0,
+  );
   function open(which: string) {
     setNotice("");
-    setIncome(false);
     setModal(which);
   }
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -526,11 +535,7 @@ export default function Home() {
     const get = (s: string) => String(form.get(s) || "").trim();
     const name = get("name"),
       amount = Math.round(Number(get("amount").replace(",", ".")) * 100);
-    if (
-      !name ||
-      !Number.isSafeInteger(amount) ||
-      (modal !== "Conta" && amount <= 0)
-    ) {
+    if (!name || !Number.isSafeInteger(amount) || amount <= 0) {
       setNotice("Confira o nome e o valor informado.");
       return;
     }
@@ -538,72 +543,14 @@ export default function Home() {
     setNotice("");
     const next = { ...data },
       group_id = data.group;
-    const id = crypto.randomUUID();
     try {
-      if (modal === "Conta") {
-        if (isDemo)
-          next.accounts = [
-            ...data.accounts,
-            { id, owner: data.user, name, opening: amount, date: today },
-          ];
-        else {
-          const { error } = await client!.from("financial_accounts").insert({
-            group_id,
-            name,
-            kind: "bank",
-            opening_balance: amount / 100,
-            opening_date: today,
-          });
-          if (error) throw error;
-        }
-      } else if (modal === "Meta") {
-        if (isDemo)
-          next.goals = [...data.goals, { name, target: amount, current: 0 }];
-        else {
-          const { error } = await client!
-            .from("projects")
-            .insert({ group_id, name, kind: "custom", target: amount / 100 });
-          if (error) throw error;
-        }
-      } else {
-        const account = get("account"),
-          date = get("date"),
-          category = get("category"),
-          shared = !!get("shared");
-        if (date < own.find((a) => a.id === account)!.date) {
-          setNotice("Use uma data a partir da abertura da conta.");
-          return;
-        }
-        if (isDemo)
-          next.entries = [
-            {
-              id,
-              name,
-              amount: income ? amount : -amount,
-              date,
-              category: data.categories[category],
-              account,
-              shared,
-            },
-            ...data.entries,
-          ];
-        else {
-          const { error } = await client!.from("transactions").insert({
-            group_id,
-            account_id: account,
-            description: name,
-            amount: amount / 100,
-            kind: income ? "income" : "expense",
-            category_id: category || null,
-            paid_on: date,
-            competence: date,
-            state: "posted",
-            shared,
-          });
-          if (error) throw error;
-        }
-        setMonth(date.slice(0, 7));
-        setSearch("");
+      if (isDemo)
+        next.goals = [...data.goals, { name, target: amount, current: 0 }];
+      else {
+        const { error } = await client!
+          .from("projects")
+          .insert({ group_id, name, kind: "custom", target: amount / 100 });
+        if (error) throw error;
       }
       if (isDemo) {
         localStorage.setItem(storage, JSON.stringify(next));
@@ -764,7 +711,7 @@ export default function Home() {
                 </span>
                 <button
                   aria-label="Próximo mês"
-                  disabled={month >= today.slice(0, 7)}
+                  disabled={tab !== 1 && month >= today.slice(0, 7)}
                   onClick={() => setMonth(shift(month, 1))}
                 >
                   <ChevronRight />
@@ -861,25 +808,33 @@ export default function Home() {
             />
           )}
           {tab === 3 && goals}
-          {tab === 2 && (
-            <section className="panel">
-              <header>
-                <h2>Saldo em contas</h2>
-                <b>{money(balance(data, month))}</b>
-              </header>
-              {!data.accounts.length && <p>Nenhuma conta cadastrada.</p>}
-              {data.accounts.map((a) => (
-                <div className="row" key={month + a.id}>
-                  <i className="tone0">
-                    <Landmark />
-                  </i>
-                  <strong>{a.name}</strong>
-                  <b>{money(balance(data, month, a.id))}</b>
-                </div>
-              ))}
-            </section>
-          )}
-          {tab < 2 && (
+          <Banking
+            key={"banking-" + data.group}
+            {...{
+              data,
+              tab,
+              month,
+              money,
+              modal,
+              open,
+              statement,
+              setStatement,
+            }}
+            showAccount={(id) => {
+              navigate(1);
+              setStatement(id);
+            }}
+            done={async (next, period) => {
+              if (isDemo) {
+                localStorage.setItem(storage, JSON.stringify(next));
+                setData(next);
+              } else await reload(data.group);
+              if (period) setMonth(period);
+              bump((v) => v + 1);
+              setModal("");
+            }}
+          />
+          {tab === 0 && (
             <section className="panel movements">
               <header>
                 <h2>
@@ -891,15 +846,6 @@ export default function Home() {
                   </button>
                 )}
               </header>
-              {tab === 1 && (
-                <input
-                  type="search"
-                  aria-label="Buscar"
-                  placeholder="Buscar descrição ou categoria"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              )}
               {!filtered.length && <p>Nenhuma movimentação encontrada.</p>}
               {filtered.slice(0, tab === 0 ? 5 : undefined).map((e) => {
                 const Icon =
@@ -951,14 +897,10 @@ export default function Home() {
         </div>
       </main>
       <dialog ref={dialog} onCancel={() => setModal("")} aria-label={modal}>
-        {modal && (
+        {modal === "Meta" && (
           <form onSubmit={save}>
             <header>
-              <h2>
-                {modal === "Lançamento"
-                  ? "Novo lançamento"
-                  : "Nova " + modal.toLowerCase()}
-              </h2>
+              <h2>Nova meta</h2>
               <button
                 type="button"
                 aria-label="Fechar"
@@ -967,83 +909,14 @@ export default function Home() {
                 <X />
               </button>
             </header>
-            {modal === "Lançamento" && (
-              <div className="switch">
-                {["Despesa", "Receita"].map((text, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    className={income === !!i ? "selected" : ""}
-                    onClick={() => setIncome(!!i)}
-                  >
-                    {text}
-                  </button>
-                ))}
-              </div>
-            )}
             <label>
-              {modal === "Lançamento" ? "Descrição" : "Nome"}
+              Nome
               <input name="name" required maxLength={90} />
             </label>
             <label>
-              {modal === "Conta"
-                ? "Saldo inicial"
-                : modal === "Meta"
-                  ? "Objetivo"
-                  : "Valor"}{" "}
-              (R$)
-              <input
-                inputMode="decimal"
-                name="amount"
-                required
-                pattern={
-                  modal === "Conta"
-                    ? "-?[0-9]+([.,][0-9]{1,2})?"
-                    : "[0-9]+([.,][0-9]{1,2})?"
-                }
-                placeholder="0,00"
-              />
+              Valor da meta (R$)
+              <input name="amount" inputMode="decimal" required />
             </label>
-            {modal === "Lançamento" && (
-              <>
-                <label>
-                  Conta
-                  <select name="account">
-                    {own.map((a) => (
-                      <option value={a.id} key={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Categoria
-                  <select name="category">
-                    {Object.entries(data.categories).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Data
-                  <input
-                    type="date"
-                    name="date"
-                    required
-                    max={today}
-                    defaultValue={
-                      month === today.slice(0, 7) ? today : month + "-01"
-                    }
-                  />
-                </label>
-                <label className="check">
-                  <input name="shared" type="checkbox" />
-                  Lançamento compartilhado
-                </label>
-              </>
-            )}
             {notice && <span role="status">{notice}</span>}
             <button className="primary" disabled={saving}>
               {saving ? "Salvando…" : "Salvar"}

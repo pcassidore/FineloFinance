@@ -1,0 +1,166 @@
+.ledger header,
+.ledger footer,
+.net,
+.actions > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ledger strong,
+.ledger small,
+.editor small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.ledger small,
+.editor small,
+.ledger footer,
+.net {
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 5px;
+}
+.accountsGrid,
+.filters,
+.duo {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+.accountsGrid,
+.filters,
+.net {
+  margin-top: 18px;
+}
+.accountsGrid article {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.accountsGrid header > div {
+  flex: 1;
+  min-width: 90px;
+}
+.accountsGrid h2,
+.accountsGrid footer {
+  margin-top: 20px;
+}
+.ledger i {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+}
+.ledger svg {
+  width: 18px;
+  height: 18px;
+}
+.movement {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.actions {
+  text-align: right;
+}
+.actions > div {
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.actions button,
+.ledger footer button {
+  padding: 4px 0;
+  font-size: 12px;
+}
+.filters {
+  grid-template-columns: 2fr repeat(4, 1fr);
+  gap: 8px;
+}
+.filters > * {
+  font-size: 13px;
+  padding: 11px 6px;
+  margin: 0;
+}
+.net {
+  justify-content: flex-start;
+  gap: 18px;
+  margin-bottom: 14px;
+}
+.net b {
+  display: block;
+  font-size: 16px;
+  margin-top: 4px;
+  color: var(--ink);
+}
+dialog.editor {
+  width: min(520px, 94vw);
+  max-height: 92dvh;
+}
+.editor form,
+.editor label,
+.editor form > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.editor summary {
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 700;
+}
+.editor details > *:not(summary) {
+  margin-top: 14px;
+}
+.editor .duo {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.editor .check {
+  padding: 5px 0;
+}
+@media (max-width: 1100px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filters input {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 540px) {
+  .ledger .movement {
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .movement > i {
+    display: none;
+  }
+  .movement strong,
+  .actions b {
+    font-size: 13px;
+  }
+  .actions > div {
+    display: grid;
+    gap: 1px;
+    justify-items: end;
+  }
+  .ledger small {
+    font-size: 11px;
+  }
+  .editor {
+    padding: 17px;
+  }
+  .editor .duo {
+    grid-template-columns: 1fr;
+  }
+  .ledger .secondary {
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+  .net {
+    gap: 12px;
+  }
+}

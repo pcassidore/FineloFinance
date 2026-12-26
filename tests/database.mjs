@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,12)
+ assert.equal(files.length,13)
  for(const file of files){
    console.log(file)
    await db.exec('begin;'+readFileSync(dir+file,'utf8')+';commit;')
@@ -146,6 +146,24 @@ try {
  await add('project_transactions','project_id,transaction_id',`'${project}','${tx}'`)
  assert.deepEqual(Object.values((await sql('select financial_pct,stages_pct,budget_pct from project_progress'))[0]).map(Number),[35,60,20])
  console.log('OK retorno de férias, bloqueios do FGTS e indicadores')
+ const saveMovement=(id,amt,kind='expense',ref=null,remove=false)=>`select save_movement('${g}',${id?"'"+id+"'":'null'},jsonb_build_object('account_id','${account}','description','Mercado','amount',${amt},'kind','${kind}','competence',current_date,'paid_on',current_date,'state','posted','shared',true,'reimburses_id',${ref?"'"+ref+"'":'null'}),'${project}','${b}',1,'data:image/jpeg;base64,YQ==',${remove})`
+ const purchaseId=await value(saveMovement(null,45))
+ await sql(saveMovement(purchaseId,40))
+ assert.equal(Number(await value(`select sum(share) from transaction_splits where transaction_id='${purchaseId}'`)),40)
+ const refundId=await value(saveMovement(null,30,'refund',purchaseId))
+ await denied(saveMovement(null,11,'refund',purchaseId),/Estorno excede/)
+ await denied(saveMovement(purchaseId,20),/vinculado/)
+ await login(b)
+ await denied(saveMovement(purchaseId,45),/Lançamento indisponível/)
+ await login(a)
+ for(const id of [refundId,purchaseId])await sql(saveMovement(id,0,'expense',null,true))
+ const statement=`select import_statement('${g}','${account}','csv','file','[{"name":"Crédito","amount":1050,"date":"2026-01-02","source":"csv:test"}]')`
+ assert.equal(await value(statement),1)
+ await denied(statement)
+ await denied(statement.replace("'file'","'file2'"))
+ assert.equal(Number(await value('select count(*) from import_batches')),1)
+ await sql("delete from transactions where origin='import'")
+ console.log('OK edição, estorno parcial, comprovante, rateio, projeto e lote atômico')
  await login(b)
  assert.equal(Number(await value('select sum(net_expenses) from monthly_activity')),800)
  assert.ok(Number(await value('select count(*) from audit_events'))>0)

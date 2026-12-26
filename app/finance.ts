@@ -6,6 +6,11 @@ export type Account = {
   id: string;
   name: string;
   owner: string;
+  kind?: string;
+  bank?: string;
+  branch?: string;
+  digits?: string;
+  archived?: boolean;
   opening: number;
   date: string;
 };
@@ -18,14 +23,37 @@ export type Entry = {
   category: string;
   shared: boolean;
   internal?: boolean;
+  transfer?: string;
+  locked?: boolean;
+  refund?: string;
+  source?: string;
+  origin?: string;
+  project?: string;
+  receipt?: string;
+  photo?: string;
+  portion?: number;
+  partner?: string;
+  state?: "planned" | "posted" | "cancelled";
+  categoryId?: string;
+  due?: string;
+  competence?: string;
 };
-export type Goal = { name: string; target: number; current: number };
+export type Goal = {
+  id?: string;
+  owner?: string;
+  name: string;
+  target: number;
+  current: number;
+};
 export type Personal = {
   fullName?: string;
   pronouns?: string;
   avatar?: string;
 };
 export type Data = {
+  banks?: Record<string, string>;
+  people?: Record<string, string>;
+  parents?: Record<string, string>;
   personal?: Personal;
   email?: string;
   spaces?: { id: string; name: string; created_by: string }[];
@@ -60,7 +88,11 @@ export function balance(data: Data, month: string, account?: string) {
       0,
     ) +
     data.entries.reduce(
-      (s, e) => s + (before(e.account, e.date) ? e.amount : 0),
+      (s, e) =>
+        s +
+        ((!e.state || e.state === "posted") && before(e.account, e.date)
+          ? e.amount
+          : 0),
       0,
     )
   );
@@ -197,7 +229,12 @@ export async function loadData(preferred?: string) {
     for (let start = 0; ; start += 500) {
       const { data, error, count } = await db
         .from(table)
-        .select("*", { count: "exact" })
+        .select(
+          table === "transaction_attachments"
+            ? "id,transaction_id,storage_path"
+            : "*",
+          { count: "exact" },
+        )
         .eq("group_id", group)
         .order("id")
         .range(start, start + 499);
@@ -207,37 +244,91 @@ export async function loadData(preferred?: string) {
       if (data.length < 500) throw Error("Consulta incompleta.");
     }
   }
-  const [acc, tx, cat, projects, progress, transfers, payments] =
-    await Promise.all(
-      [
-        "financial_accounts",
-        "transactions",
-        "transaction_categories",
-        "projects",
-        "project_progress",
-        "transfers",
-        "invoice_payments",
-      ].map(rows),
-    );
+  const [
+    acc,
+    tx,
+    cat,
+    projects,
+    progress,
+    transfers,
+    payments,
+    banks,
+    links,
+    attachments,
+    splits,
+  ] = await Promise.all(
+    [
+      "financial_accounts",
+      "transactions",
+      "transaction_categories",
+      "projects",
+      "project_progress",
+      "transfers",
+      "invoice_payments",
+      "financial_institutions",
+      "project_transactions",
+      "transaction_attachments",
+      "transaction_splits",
+    ].map(rows),
+  );
+  const members = await db
+    .from("group_members")
+    .select("user_id,users(id,display_name)")
+    .eq("group_id", group)
+    .is("revoked_at", null);
+  if (members.error) throw members.error;
+  const people = Object.fromEntries(
+    members.data
+      .flatMap((m) => m.users)
+      .filter(Boolean)
+      .map((u) => [u.id, u.display_name]),
+  );
+  const parents = Object.fromEntries(
+    cat.filter((c) => c.parent_id).map((c) => [c.id, c.parent_id]),
+  );
   const categories = Object.fromEntries(cat.map((c) => [c.id, c.name]));
   const accounts = acc.map((a) => ({
     name: a.name,
+    kind: a.kind,
+    bank: a.institution_id,
+    branch: a.branch,
+    digits: a.last_digits,
+    archived: a.archived,
     id: a.id,
     owner: a.owner_id,
     date: a.opening_date,
     opening: cents(a.opening_balance),
   }));
-  const entries: Entry[] = tx
-    .filter((t) => t.state === "posted")
-    .map((t) => ({
-      name: t.description,
-      id: t.id,
-      account: t.account_id,
-      shared: t.shared,
-      date: t.paid_on,
-      category: categories[t.category_id] || "Outros",
-      amount: cents(t.amount) * (t.kind === "expense" ? -1 : 1),
-    }));
+  const entries: Entry[] = tx.map((t) => ({
+    name: t.description,
+    id: t.id,
+    account: t.account_id,
+    shared: t.shared,
+    date: t.paid_on || t.due_on || t.competence,
+    due: t.due_on,
+    competence: t.competence,
+    state: t.state,
+    categoryId: t.category_id,
+    origin: t.origin,
+    source: t.source_key,
+    refund: t.reimburses_id,
+    project: links.find(
+      (l) => l.transaction_id === t.id && l.owner_id === t.owner_id,
+    )?.project_id,
+    receipt: attachments.find(
+      (l) => l.transaction_id === t.id && l.storage_path.startsWith("inline/"),
+    )?.id,
+    partner: splits.find(
+      (l) => l.transaction_id === t.id && l.participant !== t.owner_id,
+    )?.participant,
+    portion: cents(
+      splits.find(
+        (l) => l.transaction_id === t.id && l.participant !== t.owner_id,
+      )?.share || 0,
+    ),
+    category: categories[t.category_id] || "Outros",
+    amount: cents(t.amount) * (t.kind === "expense" ? -1 : 1),
+  }));
   for (const t of transfers)
     for (const sign of [-1, 1])
       entries.push({
@@ -249,10 +340,12 @@ export async function loadData(preferred?: string) {
         account: sign === 1 ? t.to_account : t.from_account,
         shared: false,
         internal: true,
+        transfer: t.id,
       });
   for (const p of payments)
     entries.push({
       id: p.id,
+      locked: true,
       name: "Pagamento de fatura",
       category: "Cartão",
       date: p.paid_on,
@@ -262,6 +355,8 @@ export async function loadData(preferred?: string) {
     });
   const goals = projects.map((p) => ({
     name: p.name,
+    id: p.id,
+    owner: p.owner_id,
     target: cents(p.target),
     current: Math.round(
       (cents(p.target) *
@@ -272,6 +367,9 @@ export async function loadData(preferred?: string) {
   localStorage.setItem(key, group);
   return {
     spaces: groups.data,
+    people,
+    parents,
+    banks: Object.fromEntries(banks.map((b) => [b.id, b.name])),
     personal,
     email: user.email,
     group,
