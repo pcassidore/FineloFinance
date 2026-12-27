@@ -427,6 +427,7 @@ export async function loadData(preferred?: string) {
       owner: c.owner_id,
       name: c.name,
       due: c.due_day,
+      nextOnClosing: c.next_on_closing,
       closing: c.automatic_closing ? undefined : c.closing_day,
       limit: cents(c.base_limit),
     })),

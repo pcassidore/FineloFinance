@@ -62,6 +62,7 @@ const { chromium } = require("playwright"),
       await file(raw);
       await click("Abrir em Cartões");
       await field("due").fill("12");
+      assert.equal(await field("boundary").inputValue(), "next");
       await click("Salvar cartão");
       await p.getByText(/1 zerados ignorados/).waitFor();
       await p.getByText(/Conf.*cartão, os valores/).click();
@@ -74,6 +75,8 @@ const { chromium } = require("playwright"),
       await field("name").fill("Compra teste");
       await field("amount").fill("100,00");
       await field("parts").fill("3");
+      await field("date").fill("2026-12-05");
+      await p.getByText(/Primeira fatura · 12.01.2027/).waitFor();
       await field("date").fill("2026-10-08");
       await p.getByText(/Primeira fatura · 12.11.2026/).waitFor();
       await click("Salvar compra");

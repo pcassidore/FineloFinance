@@ -114,7 +114,11 @@ export function Insights({
             Resumo {mode === "year" ? "do ano" : card ? "da fatura" : "do mês"}{" "}
             <ChevronRight />
           </span>
-          <b>{money(result)}</b>
+          <b>
+            {card && result < 0
+              ? "Crédito de " + money(-result)
+              : money(result)}
+          </b>
           <small>{details ? "Voltar à lista" : "Comparar gastos"}</small>
         </button>
       </div>

@@ -19,6 +19,7 @@ import {
   invoice,
   installment,
   schedule,
+  pastCutoff,
   type Card,
   type Line,
 } from "./cycle";
@@ -232,6 +233,12 @@ export function Cards(props: Props) {
                             Fechamento {br(bill.closing)} · Vencimento{" "}
                             {br(bill.due)}
                           </small>
+                          <small>
+                            Compras no fechamento ·{" "}
+                            {c.nextOnClosing
+                              ? "próxima fatura"
+                              : "fatura atual"}
+                          </small>
                           {c.limit > 0 && (
                             <small>Limite cadastrado · {money(c.limit)}</small>
                           )}
@@ -386,6 +393,9 @@ function CardForm({
       : cards.find((c) => c.id === selected)?.id || cards[0]?.id || "",
   );
   const card = cards.find((c) => c.id === chosen);
+  const [cardName, rename] = useState(bank),
+    [boundary, setBoundary] = useState<boolean>();
+  const nextOnClosing = boundary ?? /\bnubank\b/i.test(cardName);
   const [manual, toggle] = useState(false),
     [due, day] = useState(""),
     [closing, cut] = useState("");
@@ -412,7 +422,7 @@ function CardForm({
           const bill =
             fixed && kind !== "payment"
               ? cycle(card, fixed)
-              : invoice(card, r.date, position);
+              : invoice(card, r.date, position, kind === "purchase");
           const value = (kind === "purchase" ? -1 : 1) * Math.abs(r.amount);
           const category =
             kind === "purchase"
@@ -433,11 +443,15 @@ function CardForm({
                 resembles(other, r),
             );
           const repeated = kind === "payment" && possible;
-          const blocked = duplicate || r.date > bill.closing;
+          const blocked =
+            duplicate ||
+            pastCutoff(card, r.date, bill.closing, kind === "purchase");
           const reason = duplicate
             ? "Linha já importada"
             : blocked
-              ? "Data após o fechamento"
+              ? r.date === bill.closing
+                ? "No fechamento, esta compra pertence à próxima fatura"
+                : "Data após o fechamento"
               : repeated
                 ? "Possível pagamento duplicado · confira com o banco"
                 : possible
@@ -482,6 +496,7 @@ function CardForm({
           name: get("name"),
           limit,
           due: Number(due),
+          nextOnClosing,
           closing: manual ? Number(closing) : undefined,
           owner: data.user,
         };
@@ -493,6 +508,7 @@ function CardForm({
             holder: data.name,
             base_limit: c.limit / 100,
             due_day: c.due,
+            next_on_closing: c.nextOnClosing,
             automatic_closing: !manual,
             closing_day: c.closing || Number(cycle(c, month).closing.slice(-2)),
           });
@@ -611,7 +627,8 @@ function CardForm({
                 required
                 maxLength={70}
                 placeholder="Ex. Nubank"
-                defaultValue={bank}
+                value={cardName}
+                onChange={(e) => rename(e.target.value)}
               />
             </label>
             <div className="duo">
@@ -656,10 +673,18 @@ function CardForm({
             ) : (
               <p>A fatura fecha 7 dias corridos antes do vencimento.</p>
             )}
-            <small>
-              Compras no dia do fechamento entram na fatura atual. Em meses
-              curtos, usamos o último dia disponível.
-            </small>
+            <label>
+              Compras no dia do fechamento
+              <select
+                name="boundary"
+                value={nextOnClosing ? "next" : "current"}
+                onChange={(e) => setBoundary(e.target.value === "next")}
+              >
+                <option value="current">Entram na fatura atual</option>
+                <option value="next">Entram na próxima fatura</option>
+              </select>
+            </label>
+            <small>Em meses curtos, usamos o último dia disponível.</small>
           </>
         ) : importing && !batch ? (
           <ImportPicker card route={route} close={close} />

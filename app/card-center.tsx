@@ -436,7 +436,10 @@ export function CardCenter({
                         {b.due === due
                           ? "Saldo após o vínculo"
                           : "Se confirmar"}{" "}
-                        · {money(info.remaining)}
+                        ·{" "}
+                        {info.remaining < 0
+                          ? "Crédito de " + money(-info.remaining)
+                          : money(info.remaining)}
                       </small>
                     </div>
                   );

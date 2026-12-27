@@ -5,6 +5,7 @@ export type Card = {
   owner: string;
   due: number;
   closing?: number;
+  nextOnClosing?: boolean;
   limit: number;
 };
 export type Line = {
@@ -40,10 +41,21 @@ export function cycle(card: Pick<Card, "due" | "closing">, month: string) {
     : d.toISOString().slice(0, 10);
   return { due, closing };
 }
-export function invoice(card: Card, date: string, part = 1) {
+export function pastCutoff(
+  card: Card,
+  date: string,
+  closing: string,
+  purchase = true,
+) {
+  return (
+    date > closing || (purchase && !!card.nextOnClosing && date === closing)
+  );
+}
+export function invoice(card: Card, date: string, part = 1, purchase = true) {
   let m = date.slice(0, 7);
   // For early due days even next month's closing can have passed.
-  while (cycle(card, m).closing < date) m = offset(m, 1);
+  while (pastCutoff(card, date, cycle(card, m).closing, purchase))
+    m = offset(m, 1);
   return cycle(card, offset(m, part - 1));
 }
 export function schedule(

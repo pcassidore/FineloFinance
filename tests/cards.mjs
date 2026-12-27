@@ -2,6 +2,20 @@ import assert from "node:assert/strict";
 import { invoice, cycle, schedule, installment } from "../app/cycle.ts";
 import { parseStatement, identify } from "../app/statement.ts";
 const card = { due: 12 };
+const next = { ...card, nextOnClosing: true };
+assert.equal(invoice(next, "2026-12-04").due, "2026-12-12");
+assert.equal(invoice(next, "2026-12-05").due, "2027-01-12");
+assert.equal(invoice(next, "2026-12-05", 1, false).due, "2026-12-12");
+assert.equal(invoice(next, "2026-12-05", 2).due, "2027-02-12");
+assert.equal(invoice({ ...next, closing: 9 }, "2026-12-09").due, "2027-01-12");
+assert.deepEqual(
+  schedule(next, "2026-12-05", 100, 2).map((p) => p.due),
+  ["2027-01-12", "2027-02-12"],
+);
+assert.equal(
+  invoice({ due: 3, closing: 26, nextOnClosing: true }, "2026-12-26").due,
+  "2027-02-03",
+);
 assert.deepEqual(invoice(card, "2026-10-08"), {
   closing: "2026-11-05",
   due: "2026-11-12",
@@ -29,9 +43,14 @@ assert.equal(batch.zero, 1);
 assert.equal(identify("extrato.ofx", "<BANKACCTFROM>"), "bank");
 assert.equal(identify("extrato.ofx", raw + "<BANKACCTFROM>"), "mixed");
 assert.equal(identify("teste.csv", "date,title,amount"), "card");
-const csv = await parseStatement(new File([
-  "Data;Descrição;Valor;Parcela;Total de parcelas\n08/10/2026;Loja;9,99;2;6",
-], "extrato.csv"));
+const csv = await parseStatement(
+  new File(
+    [
+      "Data;Descrição;Valor;Parcela;Total de parcelas\n08/10/2026;Loja;9,99;2;6",
+    ],
+    "extrato.csv",
+  ),
+);
 assert.equal(csv.kind, "card");
 assert.deepEqual(installment(csv.rows[0].name), { position: 2, count: 6 });
 console.log(

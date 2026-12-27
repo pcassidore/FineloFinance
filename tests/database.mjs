@@ -25,8 +25,30 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,20)
+ assert.equal(files.length,21)
  for(const file of files){
+   if(file==='021_closing_boundary.sql'){
+     await db.exec('begin')
+     await login(a)
+     await sql("insert into users values(auth.uid(),'Teste')")
+     const space=await value("select create_financial_group('Ciclo')")
+     const card=await insert('credit_cards','group_id,name,holder,base_limit,closing_day,due_day,automatic_closing',`'${space}','Nubank','A',1000,5,12,true`)
+     const row=(date,due,kind='purchase')=>({date,kind,name:'Item',amount:1500,credit:kind!=='purchase',parts:[{position:1,due,amount:1500}]})
+     const addRows=items=>`select record_card_items('${space}','${card}','${JSON.stringify(items)}')`
+     const cutoff=row('2026-12-05','2026-12-12')
+     await sql(addRows([cutoff,row('2026-12-05','2026-12-12','payment'),row('2026-12-06','2027-01-12')]))
+     await db.exec('set constraints all immediate; reset role;')
+     await db.exec(readFileSync(dir+file,'utf8'))
+     await login(a)
+     const view=`select p.line_kind as kind,i.due_date::text as due from installments s join card_invoices i on i.id=s.invoice_id join card_purchases p on p.id=s.purchase_id where p.purchased_on='2026-12-05' order by 1`
+     assert.deepEqual(await sql(view),[{kind:'payment',due:'2026-12-12'},{kind:'purchase',due:'2027-01-12'}])
+     await db.exec('set constraints all deferred;savepoint oldclient')
+     await denied(addRows([cutoff]),/próximo ciclo/)
+     await db.exec('rollback to oldclient')
+     await sql(addRows([row('2026-12-05','2027-01-12')]))
+     await db.exec('rollback')
+     console.log('OK virada de ciclo, preservação de pagamentos e bloqueio do ciclo incorreto')
+   }
    console.log(file)
    await db.exec('begin;'+readFileSync(dir+file,'utf8')+';commit;')
  }
