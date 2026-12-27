@@ -61,6 +61,7 @@ export type Personal = {
   avatar?: string;
 };
 export type Data = {
+  transferRules?: Record<string, boolean>;
   cards?: Card[];
   lines?: Line[];
   banks?: Record<string, string>;
@@ -427,6 +428,7 @@ export async function loadData(preferred?: string) {
       limit: cents(c.base_limit),
     })),
     lines,
+    transferRules: p["transfers:" + group] || {},
     spaces: groups.data,
     people,
     parents,

@@ -1,0 +1,59 @@
+.transferTabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.transferTabs button {
+  font-size: 13px;
+  border-radius: 12px;
+  padding: 10px 13px;
+  color: var(--dim);
+  border: 1px solid var(--line);
+}
+.transferTabs button[aria-pressed="true"] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--green) 16%, transparent);
+  border-color: var(--green);
+}
+.transferPanel article {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+  overflow-wrap: anywhere;
+}
+.transferPanel header,
+.transferPanel footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.transferPanel footer {
+  justify-content: flex-start;
+  font-size: 13px;
+  margin-top: 12px;
+}
+.transferPanel small {
+  display: block;
+  margin-top: 6px;
+}
+.transferPanel p,
+.ledger .flowHint {
+  font-size: 13px;
+  color: var(--dim);
+  margin: 10px 0 14px;
+}
+.transferPanel article header b {
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .transferTabs button {
+    font-size: 12px;
+    padding: 8px;
+    flex: auto;
+  }
+  .transferPanel article header {
+    font-size: 14px;
+  }
+}

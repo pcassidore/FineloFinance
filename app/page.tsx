@@ -1,4 +1,5 @@
 "use client";
+import { transfers } from "./transfers";
 import { PeriodSwitch, YearTable } from "./year";
 import { type Mode, totals } from "./periods";
 
@@ -537,20 +538,25 @@ export default function Home() {
   const isDemo = data.user === "demo";
   const own = data.accounts.filter((a) => a.owner === data.user && !a.archived);
   const money = (n: number) => (masked ? hidden : reais(n));
+  const movement = transfers(data);
   const list = data.entries
     .filter(
       (e) =>
         e.date.startsWith(month) &&
-        !e.internal &&
+        !movement.ids.has(e.id) &&
         (!e.state || e.state === "posted"),
     )
     .sort((a, b) => b.date.localeCompare(a.date));
   const filtered = list;
-  const { net } = bankAnalysis(data.entries);
+  const { net } = bankAnalysis(
+    data.entries.filter((e) => !movement.ids.has(e.id)),
+  );
   const period = mode === "month" ? month : month.slice(0, 4);
   const links = matchPayments(data);
   const cash = data.entries
-    .filter((e) => !e.internal && (!e.state || e.state === "posted"))
+    .filter(
+      (e) => !movement.ids.has(e.id) && (!e.state || e.state === "posted"),
+    )
     .map((e) => ({
       ...e,
       amount: net.get(e.id) ?? e.amount,
@@ -804,6 +810,12 @@ export default function Home() {
             <PeriodSwitch mode={mode} change={change} />
           )}
           {notice && !modal && <p role="status">{notice}</p>}
+          {tab === 0 && movement.pairs.some((p) => p.reason === "check") && (
+            <button className="link" onClick={() => navigate(1)}>
+              Há possíveis transferências entre suas contas. Revisar em
+              Movimentações →
+            </button>
+          )}
           {tab === 0 && mode === "months" && (
             <section className="panel">
               <YearTable
@@ -929,11 +941,12 @@ export default function Home() {
             />
           ) : (
             <Banking
+              movement={movement}
               mode={mode}
               selectMonth={selectMonth}
               pending={pending}
               route={route}
-              key={"banking-" + data.group}
+              key={"banking-" + data.group + tab}
               {...{
                 data,
                 tab,

@@ -1,3 +1,5 @@
+import type { transfers } from "./transfers";
+import { TransferPanel } from "./transfer-panel";
 import type { PeriodProps } from "./periods";
 import {
   bankAnalysis,
@@ -34,6 +36,7 @@ import {
 import { parseMoney, hash } from "./statement";
 
 type Props = PeriodProps & {
+  movement: ReturnType<typeof transfers>;
   pending?: Batch;
   route: Route;
   data: Data;
@@ -123,6 +126,14 @@ export function Banking(props: Props) {
     modal,
     open,
   } = props;
+  const [section, switchView] = useState("net");
+  const { ids, pairs } = props.movement;
+  const period = props.mode === "month" ? month : month.slice(0, 4);
+  const pendingPairs = pairs.filter((p) => p.reason === "check");
+  const pendingHere = pendingPairs.filter(
+    (p) => p.out.date.startsWith(period) || p.into.date.startsWith(period),
+  );
+  const gross = section === "gross";
   const [query, search] = useState(""),
     [status, filter] = useState(""),
     [type, flow] = useState(""),
@@ -130,7 +141,7 @@ export function Banking(props: Props) {
   const [checked, setChecked] = useState<string[]>([]);
   useEffect(
     () => setChecked([]),
-    [query, status, type, scope, month, statement],
+    [query, status, type, scope, month, statement, section],
   );
   const owner = (a?: Account) =>
     a?.owner === data.user
@@ -145,13 +156,13 @@ export function Banking(props: Props) {
     open(which);
   }
   const links = matchPayments(data);
-  const analysis = bankAnalysis(data.entries);
+  const analysis = bankAnalysis(data.entries.filter((e) => !ids.has(e.id)));
   const matching = data.entries
     .filter(
       (e) =>
         (!statement || e.account === statement) &&
         (!status || status === (e.state || "posted")) &&
-        (!type || type === typeOf(e)) &&
+        (!type || type === (ids.has(e.id) ? "transfer" : typeOf(e))) &&
         (!scope ||
           (scope === "shared"
             ? e.shared
@@ -269,248 +280,330 @@ export function Banking(props: Props) {
               </button>
             )}
           </header>
-          <div className="filters">
-            <input
-              type="search"
-              placeholder="Buscar descrição ou categoria"
-              aria-label="Buscar lançamentos"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-            <select
-              aria-label="Filtrar conta"
-              value={statement}
-              onChange={(e) => setStatement(e.target.value)}
-            >
-              <option value="">Todas as contas</option>
-              {data.accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {label(a)} · {owner(a)}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filtrar situação"
-              value={status}
-              onChange={(e) => filter(e.target.value)}
-            >
-              <option value="">Todas as situações</option>
-              {options(states)}
-            </select>
-            <select
-              aria-label="Filtrar tipo"
-              value={type}
-              onChange={(e) => flow(e.target.value)}
-            >
-              <option value="">Todos os tipos</option>
-              {options(flows)}
-            </select>
-            <select
-              aria-label="Filtrar responsável"
-              value={scope}
-              onChange={(e) => view(e.target.value)}
-            >
-              <option value="">Consolidado</option>
-              <option value="shared">Compartilhado</option>
-              {options(data.people || { [data.user]: data.name })}
-            </select>
-          </div>
-          <Insights
-            key={props.mode}
-            mode={props.mode}
-            selectMonth={props.selectMonth}
-            month={month}
-            money={money}
-            rows={matching
-              .filter(
-                (e) =>
-                  (!e.state || e.state === "posted") &&
-                  (!e.internal || !!statement),
-              )
-              .map((e) => ({
-                ...e,
-                owner:
-                  account(e.account)?.owner === data.user
-                    ? data.name
-                    : owner(account(e.account)),
-                type: payment(e.name),
-                bill: isBillDebit(e),
-                linked: links.bank.has(e.id) ? -e.amount : 0,
-                amount: analysis.net.get(e.id) ?? e.amount,
-                salary: isSalary(
-                  data.categories[data.parents?.[e.categoryId || ""] || ""] ||
-                    e.category,
-                ),
-              }))}
+          <div
+            className="transferTabs"
+            role="group"
+            aria-label="Visão do extrato"
           >
-            <div className="net" key={month}>
-              <span>
-                Previsto em aberto <b>{money(net(true))}</b>
-              </span>
-              {statement && (
-                <span>
-                  Saldo da conta <b>{money(balance(data, month, statement))}</b>
-                </span>
-              )}
-            </div>
-            <Review
-              {...{ data, list, month, checked, money }}
-              set={setChecked}
-              done={props.done}
-            />
-            {!list.length && (
-              <p>Nenhuma movimentação encontrada neste período e filtros.</p>
-            )}
-            {list.map((e) => {
-              const link = links.bank.get(e.id);
-              const a = account(e.account),
-                can = a?.owner === data.user && !e.locked;
-              const guessed =
-                !e.categoryId && e.origin === "import"
-                  ? suggestion(data, e.name)
-                  : "";
-              const Icon =
-                icons[data.categories[guessed] || e.category] ||
-                (e.internal
-                  ? ArrowLeftRight
-                  : e.amount > 0
-                    ? ArrowDownLeft
-                    : ArrowUpRight);
-              const pair =
-                e.transfer &&
-                data.entries.find(
-                  (x) => x.transfer === e.transfer && x.id !== e.id,
-                );
-              const refunded =
-                e.amount < 0
-                  ? (analysis.net.get(e.id) ?? e.amount) - e.amount
-                  : 0;
-              return (
-                <article
-                  className="movement enter"
-                  key={e.id + e.date + e.amount}
+            {(["net", "gross", "pairs"] as const).map((v, i) => (
+              <button
+                key={v}
+                aria-pressed={section === v}
+                onClick={() => switchView(v)}
+              >
+                {["Consolidado", "Fluxo bruto", "Entre contas"][i]}
+                {v === "pairs" && pendingPairs.length > 0
+                  ? " (" + pendingPairs.length + ")"
+                  : ""}
+              </button>
+            ))}
+          </div>
+          {pendingPairs.length > 0 && section !== "pairs" && (
+            <button
+              className="link"
+              onClick={() => {
+                switchView("pairs");
+                if (!pendingHere.length)
+                  props.selectMonth(pendingPairs[0].out.date.slice(0, 7));
+              }}
+            >
+              Você fez transferências entre suas contas? Revisar possíveis pares
+            </button>
+          )}
+          {section === "pairs" ? (
+            <>
+              {pendingPairs.length > pendingHere.length && (
+                <button
+                  className="link"
+                  onClick={() =>
+                    props.selectMonth(
+                      pendingPairs
+                        .find((p) => !pendingHere.includes(p))!
+                        .out.date.slice(0, 7),
+                    )
+                  }
                 >
-                  <i className={e.amount > 0 ? "tone0" : "tone1"}>
-                    <Icon />
-                  </i>
-                  <div>
-                    <div className="checkName">
-                      {can && (
-                        <input
-                          type="checkbox"
-                          aria-label={"Selecionar " + e.name}
-                          checked={checked.includes(keyFor(e))}
-                          onChange={(ev) =>
-                            setChecked(
-                              ev.target.checked
-                                ? [...checked, keyFor(e)]
-                                : checked.filter((k) => k !== keyFor(e)),
+                  Ver pendências de outro período
+                </button>
+              )}
+              <TransferPanel
+                data={data}
+                pairs={pairs}
+                money={money}
+                period={period}
+                done={props.done}
+              />
+            </>
+          ) : (
+            <>
+              <p className="flowHint">
+                {gross
+                  ? "Inclui todos os créditos e débitos realizados, inclusive transferências internas e estornos."
+                  : statement
+                    ? "A conta selecionada inclui as transferências no próprio fluxo."
+                    : "Os totais excluem transferências internas. O extrato preserva os lançamentos de cada conta."}
+              </p>
+              <div className="filters">
+                <input
+                  type="search"
+                  placeholder="Buscar descrição ou categoria"
+                  aria-label="Buscar lançamentos"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+                <select
+                  aria-label="Filtrar conta"
+                  value={statement}
+                  onChange={(e) => setStatement(e.target.value)}
+                >
+                  <option value="">Todas as contas</option>
+                  {data.accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {label(a)} · {owner(a)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filtrar situação"
+                  value={status}
+                  onChange={(e) => filter(e.target.value)}
+                >
+                  <option value="">Todas as situações</option>
+                  {options(states)}
+                </select>
+                <select
+                  aria-label="Filtrar tipo"
+                  value={type}
+                  onChange={(e) => flow(e.target.value)}
+                >
+                  <option value="">Todos os tipos</option>
+                  {options(flows)}
+                </select>
+                <select
+                  aria-label="Filtrar responsável"
+                  value={scope}
+                  onChange={(e) => view(e.target.value)}
+                >
+                  <option value="">Consolidado</option>
+                  <option value="shared">Compartilhado</option>
+                  {options(data.people || { [data.user]: data.name })}
+                </select>
+              </div>
+              <Insights
+                key={props.mode + section}
+                mode={props.mode}
+                selectMonth={props.selectMonth}
+                month={month}
+                money={money}
+                rows={matching
+                  .filter(
+                    (e) =>
+                      (!e.state || e.state === "posted") &&
+                      (gross || !ids.has(e.id) || !!statement),
+                  )
+                  .map((e) => ({
+                    ...e,
+                    owner:
+                      account(e.account)?.owner === data.user
+                        ? data.name
+                        : owner(account(e.account)),
+                    type: payment(e.name),
+                    bill: isBillDebit(e),
+                    internal: ids.has(e.id),
+                    linked: links.bank.has(e.id) ? -e.amount : 0,
+                    amount: gross
+                      ? e.amount
+                      : (analysis.net.get(e.id) ?? e.amount),
+                    salary: isSalary(
+                      data.categories[
+                        data.parents?.[e.categoryId || ""] || ""
+                      ] || e.category,
+                    ),
+                  }))}
+              >
+                <div className="net" key={month}>
+                  <span>
+                    Previsto em aberto <b>{money(net(true))}</b>
+                  </span>
+                  {statement && (
+                    <span>
+                      Saldo da conta{" "}
+                      <b>{money(balance(data, month, statement))}</b>
+                    </span>
+                  )}
+                </div>
+                <Review
+                  {...{ data, list, month, checked, money }}
+                  set={setChecked}
+                  done={props.done}
+                />
+                {!list.length && (
+                  <p>
+                    Nenhuma movimentação encontrada neste período e filtros.
+                  </p>
+                )}
+                {list.map((e) => {
+                  const link = links.bank.get(e.id);
+                  const a = account(e.account),
+                    can = a?.owner === data.user && !e.locked;
+                  const guessed =
+                    !e.categoryId && e.origin === "import"
+                      ? suggestion(data, e.name)
+                      : "";
+                  const Icon =
+                    icons[data.categories[guessed] || e.category] ||
+                    (e.internal
+                      ? ArrowLeftRight
+                      : e.amount > 0
+                        ? ArrowDownLeft
+                        : ArrowUpRight);
+                  const pair =
+                    e.transfer &&
+                    data.entries.find(
+                      (x) => x.transfer === e.transfer && x.id !== e.id,
+                    );
+                  const refunded =
+                    e.amount < 0
+                      ? (analysis.net.get(e.id) ?? e.amount) - e.amount
+                      : 0;
+                  return (
+                    <article
+                      className="movement enter"
+                      key={e.id + e.date + e.amount}
+                    >
+                      <i className={e.amount > 0 ? "tone0" : "tone1"}>
+                        <Icon />
+                      </i>
+                      <div>
+                        <div className="checkName">
+                          {can && (
+                            <input
+                              type="checkbox"
+                              aria-label={"Selecionar " + e.name}
+                              checked={checked.includes(keyFor(e))}
+                              onChange={(ev) =>
+                                setChecked(
+                                  ev.target.checked
+                                    ? [...checked, keyFor(e)]
+                                    : checked.filter((k) => k !== keyFor(e)),
+                                )
+                              }
+                            />
+                          )}
+                          <strong>{e.name}</strong>
+                          {link ? (
+                            <small>
+                              Conciliado com{" "}
+                              {
+                                data.cards?.find((c) => c.id === link.card)
+                                  ?.name
+                              }{" "}
+                              · {br(link.date)}
+                            </small>
+                          ) : (
+                            isBillDebit(e) && (
+                              <small>
+                                Pagamento de fatura · sem correspondência única
+                              </small>
                             )
-                          }
-                        />
-                      )}
-                      <strong>{e.name}</strong>
-                      {link ? (
-                        <small>
-                          Conciliado com{" "}
-                          {data.cards?.find((c) => c.id === link.card)?.name} ·{" "}
-                          {br(link.date)}
-                        </small>
-                      ) : (
-                        isBillDebit(e) && (
-                          <small>
-                            Pagamento de fatura · sem correspondência única
+                          )}
+                        </div>
+                        {guessed && (
+                          <small className="positive">
+                            Sugestão · {data.categories[guessed]}
                           </small>
-                        )
-                      )}
-                    </div>
-                    {guessed && (
-                      <small className="positive">
-                        Sugestão · {data.categories[guessed]}
-                      </small>
-                    )}
-                    <small>
-                      {br(e.date)} · {a && label(a)}{" "}
-                      {pair
-                        ? (e.amount > 0 ? "← " : "→ ") +
-                          account(pair.account)?.name
-                        : "· " + e.category}{" "}
-                      · {owner(a)}
-                      {e.shared ? " · Compartilhado" : ""}
-                      {e.portion ? " · Outra parte " + money(e.portion) : ""}
-                    </small>
-                    <small>
-                      {analysis.refunds.has(e.id)
-                        ? "Estorno"
-                        : flows[typeOf(e)]}{" "}
-                      · {states[e.state || "posted"]}
-                      {e.state === "planned" && e.date < dateKey()
-                        ? " em atraso"
-                        : ""}{" "}
-                      ·{" "}
-                      {e.origin === "import"
-                        ? "Extrato"
-                        : e.origin === "integration"
-                          ? "Integração"
-                          : e.locked
-                            ? "Fatura"
-                            : "Manual"}
-                      {e.project
-                        ? " · " +
-                          data.goals.find(
-                            (g, i) => (g.id || String(i)) === e.project,
-                          )?.name
-                        : ""}
-                      {analysis.refunds.has(e.id) &&
-                        !analysis.matches.has(e.id) &&
-                        " · Compra não localizada"}
-                      {refunded ? " · Estornado " + money(refunded) : ""}
-                    </small>
-                  </div>
-                  <div className="actions">
-                    <b className={e.amount > 0 ? "positive" : ""}>
-                      {money(e.amount)}
-                    </b>
-                    <div>
-                      {(e.photo || e.receipt) && (
-                        <button
-                          title="Baixar comprovante"
-                          aria-label="Baixar comprovante"
-                          onClick={() => download(e)}
-                        >
-                          <Paperclip />
-                        </button>
-                      )}
-                      {can &&
-                        typeOf(e) === "expense" &&
-                        (e.state || "posted") === "posted" &&
-                        refunded < -e.amount && (
-                          <button
-                            className="link"
-                            onClick={() => begin("Estorno", undefined, e)}
-                          >
-                            Estornar
-                          </button>
                         )}
-                      {can && !refunded && (
-                        <button
-                          className="link"
-                          aria-label={"Editar " + e.name}
-                          onClick={() =>
-                            begin("Lançamento", pair && e.amount > 0 ? pair : e)
-                          }
-                        >
-                          {e.state === "planned"
-                            ? "Efetivar / editar"
-                            : "Editar"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </Insights>
+                        <small>
+                          {br(e.date)} · {a && label(a)}{" "}
+                          {pair
+                            ? (e.amount > 0 ? "← " : "→ ") +
+                              account(pair.account)?.name
+                            : "· " + e.category}{" "}
+                          · {owner(a)}
+                          {e.shared ? " · Compartilhado" : ""}
+                          {e.portion
+                            ? " · Outra parte " + money(e.portion)
+                            : ""}
+                        </small>
+                        <small>
+                          {analysis.refunds.has(e.id)
+                            ? "Estorno"
+                            : ids.has(e.id)
+                              ? "Transferência entre contas"
+                              : flows[typeOf(e)]}{" "}
+                          · {states[e.state || "posted"]}
+                          {e.state === "planned" && e.date < dateKey()
+                            ? " em atraso"
+                            : ""}{" "}
+                          ·{" "}
+                          {e.origin === "import"
+                            ? "Extrato"
+                            : e.origin === "integration"
+                              ? "Integração"
+                              : e.locked
+                                ? "Fatura"
+                                : "Manual"}
+                          {e.project
+                            ? " · " +
+                              data.goals.find(
+                                (g, i) => (g.id || String(i)) === e.project,
+                              )?.name
+                            : ""}
+                          {analysis.refunds.has(e.id) &&
+                            !analysis.matches.has(e.id) &&
+                            " · Compra não localizada"}
+                          {refunded ? " · Estornado " + money(refunded) : ""}
+                        </small>
+                      </div>
+                      <div className="actions">
+                        <b className={e.amount > 0 ? "positive" : ""}>
+                          {money(e.amount)}
+                        </b>
+                        <div>
+                          {(e.photo || e.receipt) && (
+                            <button
+                              title="Baixar comprovante"
+                              aria-label="Baixar comprovante"
+                              onClick={() => download(e)}
+                            >
+                              <Paperclip />
+                            </button>
+                          )}
+                          {can &&
+                            typeOf(e) === "expense" &&
+                            (e.state || "posted") === "posted" &&
+                            refunded < -e.amount && (
+                              <button
+                                className="link"
+                                onClick={() => begin("Estorno", undefined, e)}
+                              >
+                                Estornar
+                              </button>
+                            )}
+                          {can && !refunded && (
+                            <button
+                              className="link"
+                              aria-label={"Editar " + e.name}
+                              onClick={() =>
+                                begin(
+                                  "Lançamento",
+                                  pair && e.amount > 0 ? pair : e,
+                                )
+                              }
+                            >
+                              {e.state === "planned"
+                                ? "Efetivar / editar"
+                                : "Editar"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </Insights>
+            </>
+          )}
         </section>
       )}
       {["Conta", "Importar", "Lançamento", "Estorno"].includes(modal) && (
@@ -522,6 +615,7 @@ export function Banking(props: Props) {
           close={() => begin("")}
           done={async (next, period) => {
             await props.done(next, period);
+            switchView("net");
             edit(undefined);
             refund(undefined);
             search("");

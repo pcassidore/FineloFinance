@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,17)
+ assert.equal(files.length,18)
  for(const file of files){
    console.log(file)
    await db.exec('begin;'+readFileSync(dir+file,'utf8')+';commit;')
@@ -46,6 +46,13 @@ try {
  assert.equal(await value('select display_name from users where id=auth.uid()'),'Ana')
  await sql("select save_profile('Ana','Ana Silva','ela/dela',null)")
  assert.equal(await value("select preferences->>'avatar' from user_preferences"),null)
+ await sql(`select review_own_transfer('${g}','names:ana',true)`)
+ await sql(`select review_own_transfer('${g}','names:outra',false)`)
+ assert.equal(await value(`select preferences->'transfers:${g}'->>'names:ana' from user_preferences`),'true')
+ assert.equal(await value("select preferences->>'fullName' from user_preferences"),'Ana Silva')
+ await sql(`select review_own_transfer('${g}','names:ana',null)`)
+ assert.equal(await value(`select preferences->'transfers:${g}'->>'names:ana' from user_preferences`),null)
+ await denied(`select review_own_transfer('${other}','names:ana',true)`,/Revisão inválida/)
  const add=(table,fields,data)=>insert(table,'group_id,'+fields,`'${g}',`+data)
  assert.equal(await value('select count(*)::int from investment_products'),8)
  const account=await add('financial_accounts','name,kind',"'Conta','bank'")

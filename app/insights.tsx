@@ -6,6 +6,7 @@ import { offset } from "./cycle";
 import { ArrowUpRight, ChevronRight, ArrowDownLeft } from "lucide-react";
 import { cluster } from "./classify";
 type Flow = Metric & {
+  internal?: boolean;
   bill?: boolean;
   salary?: boolean;
   amount: number;
@@ -60,7 +61,10 @@ export function Insights({
   } = totals(rows, period, card);
   const before = totals(rows, last, card).outflow;
   const eligible = (x: Flow) =>
-    x.amount < 0 && !x.bill && (card || (!x.salary && !isSalary(x.category)));
+    x.amount < 0 &&
+    !x.bill &&
+    !x.internal &&
+    (card || (!x.salary && !isSalary(x.category)));
   const previous = prior
     .filter(eligible)
     .sort((a, b) => a.amount - b.amount)[0];
