@@ -1,9 +1,12 @@
+import { YearTable } from "./year";
+import { totals, type PeriodProps, type Metric } from "./periods";
 import { isSalary } from "./reconciliation";
 import { useState } from "react";
 import { offset } from "./cycle";
 import { ArrowUpRight, ChevronRight, ArrowDownLeft } from "lucide-react";
 import { cluster } from "./classify";
-type Flow = {
+type Flow = Metric & {
+  bill?: boolean;
   salary?: boolean;
   amount: number;
   name: string;
@@ -32,27 +35,32 @@ export function Insights({
   month,
   money,
   card = false,
-  settlement,
+  mode,
+  selectMonth,
   children,
-}: {
+}: PeriodProps & {
   rows: Flow[];
   month: string;
   money: (n: number) => string;
   card?: boolean;
-  settlement?: { total: number; payments: number };
+
   children: React.ReactNode;
 }) {
   const [details, show] = useState(false);
-  const last = offset(month, -1),
-    now = rows.filter((x) => x.date.startsWith(month)),
+  const year = month.slice(0, 4),
+    period = mode === "month" ? month : year;
+  const last = mode === "month" ? offset(month, -1) : String(Number(year) - 1);
+  const now = rows.filter((x) => x.date.startsWith(period)),
     prior = rows.filter((x) => x.date.startsWith(last));
-  const out = (list: Flow[]) =>
-    list.reduce((s, x) => s - Math.min(0, x.amount), 0);
-  const income = now.reduce((s, x) => s + Math.max(0, x.amount), 0),
-    spent = out(now),
-    before = out(prior);
+  const {
+    inflow: income,
+    outflow: spent,
+    result,
+    linked,
+  } = totals(rows, period, card);
+  const before = totals(rows, last, card).outflow;
   const eligible = (x: Flow) =>
-    x.amount < 0 && (card || (!x.salary && !isSalary(x.category)));
+    x.amount < 0 && !x.bill && (card || (!x.salary && !isSalary(x.category)));
   const previous = prior
     .filter(eligible)
     .sort((a, b) => a.amount - b.amount)[0];
@@ -64,6 +72,17 @@ export function Insights({
     ["Tipo de despesa", (x) => x.type],
     ["Responsável", (x) => x.owner],
   ];
+  if (mode === "months")
+    return (
+      <YearTable
+        year={year}
+        rows={rows}
+        card={card}
+        money={money}
+        selectMonth={selectMonth}
+        masked={money(1) === money(2)}
+      />
+    );
   return (
     <div className="insights">
       <div className="flowStats" key={month}>
@@ -72,7 +91,7 @@ export function Insights({
             <ArrowDownLeft />
             {card ? "Pagamentos" : "Entradas"}
           </span>
-          <b>{money(settlement?.payments ?? income)}</b>
+          <b>{money(income)}</b>
         </div>
         <div>
           <span>
@@ -88,12 +107,21 @@ export function Insights({
           onClick={() => show(!details)}
         >
           <span>
-            Resumo {card ? "da fatura" : "do mês"} <ChevronRight />
+            Resumo {mode === "year" ? "do ano" : card ? "da fatura" : "do mês"}{" "}
+            <ChevronRight />
           </span>
-          <b>{money(settlement?.total ?? income - spent)}</b>
+          <b>{money(result)}</b>
           <small>{details ? "Voltar à lista" : "Comparar gastos"}</small>
         </button>
       </div>
+      {linked > 0 && (
+        <p className="paymentNote">
+          {money(linked)} em pagamentos conciliados.{" "}
+          {card
+            ? "Já registrados na conta, sem gerar receita."
+            : "Incluídos no fluxo da conta e excluídos do ranking de consumo."}
+        </p>
+      )}
       <div
         className="switch insightTabs"
         role="tablist"
@@ -106,7 +134,7 @@ export function Insights({
           className={!details ? "selected" : ""}
           onClick={() => show(false)}
         >
-          {card ? "Itens da fatura" : "Extrato"}
+          {mode === "year" ? "Meses" : card ? "Itens da fatura" : "Extrato"}
         </button>
         <button
           type="button"
@@ -119,12 +147,23 @@ export function Insights({
         </button>
       </div>
       <div role="tabpanel" hidden={details}>
-        {children}
+        {mode === "year" ? (
+          <YearTable
+            year={year}
+            rows={rows}
+            card={card}
+            money={money}
+            selectMonth={selectMonth}
+            masked={money(1) === money(2)}
+          />
+        ) : (
+          children
+        )}
       </div>
       {details && (
         <section className="report enter" role="tabpanel">
           <header>
-            <h2>Resumo · {month.split("-").reverse().join("/")}</h2>
+            <h2>Resumo · {period.split("-").reverse().join("/")}</h2>
             <button className="link" onClick={() => show(false)}>
               Fechar resumo
             </button>

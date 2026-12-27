@@ -1,4 +1,12 @@
-import { bankAnalysis, isSalary } from "./reconciliation";
+import type { PeriodProps } from "./periods";
+import {
+  bankAnalysis,
+  isSalary,
+  matchPayments,
+  resembles,
+  isBillDebit,
+  importKeys,
+} from "./reconciliation";
 import { Review, icons, suggestion, keyFor } from "./review";
 import { detectBank } from "./classify";
 import { ImportPicker, type Route } from "./import-picker";
@@ -25,7 +33,7 @@ import {
 } from "./finance";
 import { parseMoney, hash } from "./statement";
 
-type Props = {
+type Props = PeriodProps & {
   pending?: Batch;
   route: Route;
   data: Data;
@@ -136,6 +144,7 @@ export function Banking(props: Props) {
     refund(base);
     open(which);
   }
+  const links = matchPayments(data);
   const analysis = bankAnalysis(data.entries);
   const matching = data.entries
     .filter(
@@ -307,6 +316,9 @@ export function Banking(props: Props) {
             </select>
           </div>
           <Insights
+            key={props.mode}
+            mode={props.mode}
+            selectMonth={props.selectMonth}
             month={month}
             money={money}
             rows={matching
@@ -322,6 +334,8 @@ export function Banking(props: Props) {
                     ? data.name
                     : owner(account(e.account)),
                 type: payment(e.name),
+                bill: isBillDebit(e),
+                linked: links.bank.has(e.id) ? -e.amount : 0,
                 amount: analysis.net.get(e.id) ?? e.amount,
                 salary: isSalary(
                   data.categories[data.parents?.[e.categoryId || ""] || ""] ||
@@ -348,6 +362,7 @@ export function Banking(props: Props) {
               <p>Nenhuma movimentação encontrada neste período e filtros.</p>
             )}
             {list.map((e) => {
+              const link = links.bank.get(e.id);
               const a = account(e.account),
                 can = a?.owner === data.user && !e.locked;
               const guessed =
@@ -395,6 +410,19 @@ export function Banking(props: Props) {
                         />
                       )}
                       <strong>{e.name}</strong>
+                      {link ? (
+                        <small>
+                          Conciliado com{" "}
+                          {data.cards?.find((c) => c.id === link.card)?.name} ·{" "}
+                          {br(link.date)}
+                        </small>
+                      ) : (
+                        isBillDebit(e) && (
+                          <small>
+                            Pagamento de fatura · sem correspondência única
+                          </small>
+                        )
+                      )}
                     </div>
                     {guessed && (
                       <small className="positive">
@@ -577,6 +605,7 @@ function Editor({
           ...initial,
           rows: initial.rows.map((r) => ({
             ...r,
+
             categoryId: suggestion(data, r.name),
           })),
         }
@@ -606,27 +635,6 @@ function Editor({
             : "",
   );
   const bankHint = hint;
-  useEffect(() => {
-    if (initial) propose(initial, account);
-  }, []);
-  function propose(result: NonNullable<typeof batch>, id: string) {
-    exclude(
-      result.rows.flatMap((r, i) =>
-        result.rows
-          .slice(0, i)
-          .some((x) => x.date === r.date && x.amount === r.amount) ||
-        data.entries.some(
-          (x) =>
-            x.account === id &&
-            x.state !== "cancelled" &&
-            x.date === r.date &&
-            x.amount === r.amount,
-        )
-          ? [i]
-          : [],
-      ),
-    );
-  }
   const matches = (bank: string) =>
     own.filter(
       (x) =>
@@ -657,15 +665,16 @@ function Editor({
       data.parents?.[id] ? data.categories[data.parents[id]] + " › " + n : n,
     ]),
   );
+  const sources = importKeys(
+    batch?.rows || [],
+    data.entries.filter((x) => x.account === account),
+  );
   function duplicate(i: number) {
     const r = batch!.rows[i];
     if (!current || r.date < current.date || r.date > today)
       return "Data fora do período da conta";
     if (
-      data.entries.some(
-        (x) => x.account === account && x.source === r.source,
-      ) ||
-      batch!.rows.slice(0, i).some((x) => x.source === r.source)
+      data.entries.some((x) => x.account === account && x.source === sources[i])
     )
       return "Já importado";
     if (
@@ -674,7 +683,7 @@ function Editor({
           (x) => x.account === account && x.state !== "cancelled",
         ),
         ...batch!.rows.slice(0, i),
-      ].some((x) => x.date === r.date && x.amount === r.amount)
+      ].some((x) => resembles(x, r))
     )
       return "Possível duplicidade";
     return "";
@@ -708,11 +717,13 @@ function Editor({
       if (importing) {
         if (!batch || batch.kind !== "bank")
           throw Error("Escolha um extrato de conta.");
-        const items = batch.rows.filter(
-          (r, i) =>
-            !skip.includes(i) &&
-            ["", "Possível duplicidade"].includes(duplicate(i)),
-        );
+        const items = batch.rows
+          .map((r, i) => ({ ...r, source: sources[i] }))
+          .filter(
+            (r, i) =>
+              !skip.includes(i) &&
+              ["", "Possível duplicidade"].includes(duplicate(i)),
+          );
         if (!items.length)
           throw Error("Marque pelo menos um lançamento disponível.");
         const digest = await hash(JSON.stringify(items.map((x) => x.source)));
@@ -1017,7 +1028,7 @@ function Editor({
                     value={account}
                     onChange={(ev) => {
                       choose(ev.target.value);
-                      if (batch) propose(batch, ev.target.value);
+                      exclude([]);
                     }}
                     disabled={busy}
                   >
@@ -1091,7 +1102,13 @@ function Editor({
                           />
                           <span>
                             {br(r.date)} · {r.name} · {money(r.amount)}
-                            <small>{hint}</small>
+                            <small
+                              className={
+                                hint && !blocked ? "duplicateWarning" : ""
+                              }
+                            >
+                              {hint}
+                            </small>
                           </span>
                         </label>
                         <div className="checkName">

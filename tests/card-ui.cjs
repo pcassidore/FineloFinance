@@ -31,13 +31,30 @@ const { chromium } = require("playwright"),
         assert.equal(await p.evaluate(() => document.body.scrollWidth), width);
       await p.goto(process.env.FINELO_URL || "http://127.0.0.1:3000/");
       await click("Explorar demonstração");
+      const years = async () => {
+        await click("Mês a mês");
+        assert.equal(await p.locator("button.yearRow").count(), 12);
+        await check();
+        await click("Ano inteiro");
+        await check();
+        await p.locator("button.yearRow").nth(10).click();
+        assert.equal(
+          await p
+            .locator(".periodSwitch button")
+            .first()
+            .getAttribute("aria-pressed"),
+          "true",
+        );
+      };
+      await years();
       await tab("Movimentações");
+      await years();
       await p.locator(".summaryLink").click();
       await p.getByText("Maior gasto individual", { exact: false }).waitFor();
       await check();
       await click("Fechar resumo");
       const raw =
-        "<OFX><CREDITCARDMSGSRSV1><CCSTMTRS><STMTTRN><DTPOSTED>20261008<TRNAMT>0.00<STMTTRN><DTPOSTED>20261008<TRNAMT>32.55<FITID>ABC<MEMO>Loja 2/3";
+        "<OFX><CREDITCARDMSGSRSV1><CCSTMTRS><STMTTRN><DTPOSTED>20261008<TRNAMT>0.00<STMTTRN><DTPOSTED>20261008<TRNAMT>-32.55<FITID>ABC<MEMO>Loja 2/3";
       await click("Importar extrato");
       await file(raw);
       await click("Fechar importação");
@@ -52,6 +69,7 @@ const { chromium } = require("playwright"),
       await p.getByText("Loja 2/3", { exact: true }).waitFor();
       assert.equal((await snap()).lines[0].due, "2026-12-12");
       assert.equal((await snap()).entries.length, 48);
+      await years();
       await click("Nova compra");
       await field("name").fill("Compra teste");
       await field("amount").fill("100,00");
@@ -73,12 +91,12 @@ const { chromium } = require("playwright"),
         key +
         "<MEMO>" +
         name;
-      const pay = row("Recebimento de pagamento", "-5.00", "pay");
+      const pay = row("Recebimento de pagamento", "5.00", "pay");
       await click("Importar fatura");
       await file(
         "<OFX><CCSTMTRS>" +
-          row("Mercado", "50.00", "m") +
-          row("Mercado", "-50.00", "r") +
+          row("Mercado", "-50.00", "m") +
+          row("Mercado", "50.00", "r") +
           pay +
           pay,
       );
@@ -86,6 +104,11 @@ const { chromium } = require("playwright"),
       assert.equal(
         await p.getByLabel("Tipo de Recebimento de pagamento").count(),
         2,
+      );
+      assert.equal(await p.locator("dialog .duplicateWarning").count(), 2);
+      assert.equal(
+        await p.locator("dialog input[type=checkbox]:not(:checked)").count(),
+        0,
       );
       await click("Importar selecionados");
       await p.getByText("Compra estornada", { exact: false }).waitFor();
@@ -147,6 +170,58 @@ const { chromium } = require("playwright"),
       const accountTotals = await p.locator(".flowStats b").allTextContents();
       assert.ok(accountTotals[0].includes("0,00"));
       assert.ok(accountTotals[1].includes("6.025,00"));
+      await p.evaluate(() => {
+        const d = JSON.parse(localStorage.getItem("finelo:demo:v1"));
+        const date = d.entries[0].date;
+        const account = d.accounts.find((a) => a.owner === d.user).id;
+        d.entries = [
+          {
+            ...d.entries[0],
+            account,
+            amount: -8000,
+            name: "Pagamento de fatura Nubank",
+            category: "Cartão",
+          },
+        ];
+        const line = {
+          ...d.lines[0],
+          date,
+          due: date,
+          amount: -8000,
+          kind: "purchase",
+          name: "Café",
+        };
+        d.lines = [
+          line,
+          {
+            ...line,
+            id: "pay",
+            amount: 8000,
+            name: "Recebimento de pagamento",
+            kind: "payment",
+          },
+        ];
+        localStorage.setItem("finelo:demo:v1", JSON.stringify(d));
+      });
+      await p.reload();
+      await click("Explorar demonstração");
+      await p.getByText("Consumo sem dupla contagem").waitFor();
+      assert.ok((await p.locator(".summary").innerText()).includes("80,00"));
+      assert.ok(
+        (
+          await p
+            .getByText("Consumo sem dupla contagem")
+            .locator("..")
+            .innerText()
+        ).includes("80,00"),
+      );
+      await tab("Movimentações");
+      await p.getByText(/Conciliado com Nubank/).waitFor();
+      await tab("Cartões");
+      await p.getByText(/Conciliado com /).waitFor();
+      assert.ok(
+        (await p.locator(".flowStats b").last().innerText()).includes("0,00"),
+      );
       console.log(
         "OK",
         width,

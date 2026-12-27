@@ -1,3 +1,5 @@
+import { monthsOf, totals } from "../app/periods.ts";
+import { importKeys, resembles, matchPayments } from "../app/reconciliation.ts";
 import assert from "node:assert/strict";
 import {
   bankAnalysis,
@@ -7,10 +9,10 @@ import {
   isSalary,
 } from "../app/reconciliation.ts";
 assert.ok(isSalary("SALARIO"));
-assert.equal(classifyCard("Recebimento de pagamento", -5000, true), "payment");
-assert.equal(classifyCard("ESTORNO Loja", 5000, true), "refund");
-assert.equal(classifyCard("Loja", -5000, true), "refund");
-assert.equal(classifyCard("Loja", -5000, false), "purchase");
+assert.equal(classifyCard("Recebimento de pagamento", 5000), "payment");
+assert.equal(classifyCard("ESTORNO Loja", 5000), "refund");
+assert.equal(classifyCard("Loja", 5000), "refund");
+assert.equal(classifyCard("Loja", -5000), "purchase");
 assert.deepEqual(occurrenceKeys(["x", "x", "x"]), ["x", "x#2", "x#3"]);
 const buy = {
   id: "buy",
@@ -99,3 +101,69 @@ assert.equal(
   2000,
 );
 console.log("OK salários, pagamentos, duplicidades e estornos entre períodos");
+assert.equal(resembles(buy, { ...buy, name: "Farmacia" }), true);
+assert.equal(resembles(buy, { ...buy, name: "Café" }), false);
+assert.equal(resembles(buy, { ...buy, amount: 2000 }), false);
+assert.equal(
+  resembles({ ...buy, name: "Pix" }, { ...buy, name: "Pix" }),
+  false,
+);
+const debit = {
+  ...buy,
+  date: "2025-12-31",
+  name: "Pagamento de fatura",
+  category: "Outros",
+};
+const credit = { ...pay, date: "2026-01-02" };
+const data = {
+  entries: [debit],
+  accounts: [{ id: "a", owner: "me" }],
+  cards: [{ id: "a", name: "Nu", owner: "me" }],
+  lines: [credit],
+};
+assert.equal(matchPayments(data).card.get("p"), debit);
+assert.equal(
+  matchPayments({ ...data, lines: [credit, { ...credit, id: "p2" }] }).bank
+    .size,
+  0,
+);
+assert.equal(matchPayments({ ...data, lines: [pay] }).bank.size, 0);
+assert.equal(
+  matchPayments({ ...data, cards: [{ ...data.cards[0], owner: "other" }] }).bank
+    .size,
+  0,
+);
+assert.equal(
+  matchPayments({
+    ...data,
+    entries: [{ ...debit, name: "Pix", locked: false }],
+  }).bank.size,
+  0,
+);
+const rows = [buy, refund, debit];
+assert.deepEqual(totals(rows, "2026"), {
+  inflow: 2000,
+  outflow: 2000,
+  result: 0,
+  linked: 0,
+});
+assert.equal(monthsOf("2026", rows)[8].outflow, 2000);
+assert.equal(monthsOf("2026", rows)[9].outflow, 0);
+assert.deepEqual(
+  totals(
+    [
+      { ...buy },
+      { ...pay, amount: 0, balanceEffect: 2000, payment: 2000, linked: 2000 },
+    ],
+    "2026",
+    true,
+  ),
+  { inflow: 2000, outflow: 2000, result: 0, linked: 2000 },
+);
+const ofx = { source: "ofx:ABC", amount: -123 };
+assert.deepEqual(importKeys([{ ...ofx, amount: 123 }], [ofx]), [
+  "ofx:ABC#opposite",
+]);
+assert.deepEqual(importKeys([ofx], [ofx]), ["ofx:ABC"]);
+assert.equal(classifyCard("Cancelamento de compra", 1200), "refund");
+assert.equal(classifyCard("Cashback", 600), "credit");

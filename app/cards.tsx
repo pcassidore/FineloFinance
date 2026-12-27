@@ -1,9 +1,12 @@
+import type { PeriodProps } from "./periods";
 import {
   kindOf,
   labels,
   classifyCard,
   cardAnalysis,
-  occurrenceKeys,
+  matchPayments,
+  resembles,
+  importKeys,
   type CardKind,
 } from "./reconciliation";
 import { useState, useEffect, useRef, type FormEvent } from "react";
@@ -22,7 +25,7 @@ import { ImportPicker, type Route } from "./import-picker";
 import { Insights } from "./insights";
 import { suggestion, icons } from "./review";
 import { detectBank } from "./classify";
-type Props = {
+type Props = PeriodProps & {
   data: Data;
   money: (v: number) => string;
   month: string;
@@ -62,6 +65,7 @@ export function Cards(props: Props) {
   const rows = (data.lines || []).filter((l) =>
     visible.some((c) => c.id === l.card),
   );
+  const links = matchPayments(data);
   const analysis = cardAnalysis(rows);
   const billed = rows
     .filter((l) => l.due.startsWith(month))
@@ -134,47 +138,50 @@ export function Cards(props: Props) {
                 </select>
               </label>
             </div>
-            <div className="accountsGrid">
-              {visible.map((c) => {
-                const bill = cycle(c, month);
-                return (
-                  <article key={c.id}>
-                    <header>
-                      <CreditCard />
-                      <strong>
-                        {c.name} · {title(c.owner)}
-                      </strong>
-                    </header>
-                    <h2>
-                      {money(
-                        0 -
-                          billed
-                            .filter((x) => x.card === c.id)
-                            .reduce((s, x) => s + x.amount, 0),
+            {props.mode === "month" && (
+              <div className="accountsGrid">
+                {visible.map((c) => {
+                  const bill = cycle(c, month);
+                  return (
+                    <article key={c.id}>
+                      <header>
+                        <CreditCard />
+                        <strong>
+                          {c.name} · {title(c.owner)}
+                        </strong>
+                      </header>
+                      <h2>
+                        {money(
+                          0 -
+                            billed
+                              .filter((x) => x.card === c.id)
+                              .reduce((s, x) => s + x.amount, 0),
+                        )}
+                      </h2>
+                      <small>
+                        Fechamento {br(bill.closing)} · Vencimento{" "}
+                        {br(bill.due)}
+                      </small>
+                      {c.limit > 0 && (
+                        <small>Limite cadastrado · {money(c.limit)}</small>
                       )}
-                    </h2>
-                    <small>
-                      Fechamento {br(bill.closing)} · Vencimento {br(bill.due)}
-                    </small>
-                    {c.limit > 0 && (
-                      <small>Limite cadastrado · {money(c.limit)}</small>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
             <Insights
               card
-              settlement={{
-                payments: billed
-                  .filter((l) => kindOf(l) === "payment")
-                  .reduce((s, l) => s + l.amount, 0),
-                total: billed.reduce((s, l) => s - l.amount, 0),
-              }}
+              key={props.mode}
+              mode={props.mode}
+              selectMonth={props.selectMonth}
               rows={rows.map((l) => ({
                 ...l,
                 amount: analysis.net.get(l.id) ?? l.amount,
                 date: l.due,
+                payment: kindOf(l) === "payment" ? l.amount : 0,
+                balanceEffect: l.amount,
+                linked: links.card.has(l.id) ? l.amount : 0,
                 owner: title(byId(l.card)!.owner),
                 type: l.count > 1 ? "Crédito parcelado" : "Crédito à vista",
               }))}
@@ -183,6 +190,7 @@ export function Cards(props: Props) {
             >
               {!billed.length && <p>Sem compras nesta fatura.</p>}
               {billed.map((l) => {
+                const link = links.card.get(l.id);
                 const kind = kindOf(l);
                 const original = rows.find(
                   (x) => x.id === analysis.matches.get(l.id),
@@ -195,6 +203,17 @@ export function Cards(props: Props) {
                     </i>
                     <div>
                       <strong>{l.name}</strong>
+                      {kind === "payment" && (
+                        <small>
+                          {link
+                            ? "Conciliado com " +
+                              data.accounts.find((a) => a.id === link.account)
+                                ?.name +
+                              " · " +
+                              br(link.date)
+                            : "Sem correspondência única na conta"}
+                        </small>
+                      )}
                       <small>
                         {br(l.date)} · {byId(l.card)?.name}{" "}
                         {kind === "purchase" && " · " + l.category}
@@ -208,7 +227,7 @@ export function Cards(props: Props) {
                         · Vence em {br(l.due)}
                       </small>
                       {analysis.repeated.has(l.id) && (
-                        <small>
+                        <small className="duplicateWarning">
                           <strong>
                             Possível pagamento duplicado · confira com o banco
                           </strong>
@@ -296,17 +315,14 @@ function CardForm({
   const [skip, exclude] = useState<number[]>([]);
   const [categories, assign] = useState<Record<number, string>>({});
   const [kinds, setKinds] = useState<Record<number, CardKind>>({});
-  const nubank = /nubank|nu pagamentos/i.test(bank + " " + card?.name);
-  const sources = occurrenceKeys(batch?.rows.map((r) => r.source) || []);
   const [fixed, override] = useState("");
   const [confirmed, confirm] = useState(false);
   const existing = (data.lines || []).filter((l) => l.card === chosen);
+  const sources = importKeys(batch?.rows || [], existing);
   const preview =
     batch && card
       ? batch.rows.map((r, i) => {
-          const kind =
-            kinds[i] ??
-            classifyCard(r.name, r.amount, nubank || batch.fmt !== "ofx");
+          const kind = kinds[i] ?? classifyCard(r.name, r.amount);
           const { position, count } =
             kind === "purchase"
               ? installment(r.name)
@@ -321,32 +337,26 @@ function CardForm({
               : "";
           const source = sources[i];
           const duplicate = existing.some((l) => l.source === source);
-          const possible = existing.some(
-            (l) =>
-              l.amount === value && l.due === bill.due && l.date === r.date,
-          );
-          const repeated =
-            kind === "payment" &&
-            (possible ||
-              batch.rows.some(
-                (other, j) =>
-                  j !== i &&
-                  r.date === other.date &&
-                  Math.abs(r.amount) === Math.abs(other.amount) &&
-                  (kinds[j] ??
-                    classifyCard(
-                      other.name,
-                      other.amount,
-                      nubank || batch.fmt !== "ofx",
-                    )) === "payment",
-              ));
+          const item = { name: r.name, date: r.date, amount: value };
+          const possible =
+            existing.some(
+              (l) =>
+                kindOf(l) === kind && l.due === bill.due && resembles(l, item),
+            ) ||
+            batch.rows.some(
+              (other, j) =>
+                j !== i &&
+                (kinds[j] ?? classifyCard(other.name, other.amount)) === kind &&
+                resembles(other, r),
+            );
+          const repeated = kind === "payment" && possible;
           const blocked = duplicate || r.date > bill.closing;
           const reason = duplicate
             ? "Linha já importada"
             : blocked
               ? "Data após o fechamento"
               : repeated
-                ? "Possível pagamento duplicado · incluído para conferência"
+                ? "Possível pagamento duplicado · confira com o banco"
                 : possible
                   ? "Possível duplicidade"
                   : "";
@@ -361,10 +371,7 @@ function CardForm({
             bill,
             reason,
             blocked,
-            included:
-              !blocked &&
-              !skip.includes(i) &&
-              (!possible || kind !== "purchase" || skip.includes(-i - 1)),
+            included: !blocked && !skip.includes(i),
           };
         })
       : [];
@@ -604,11 +611,10 @@ function CardForm({
                   <p>{batch.ignored} linhas de PDF não reconhecidas.</p>
                 )}
                 <p>
-                  {nubank
-                    ? "Nubank · Compras positivas e créditos negativos no arquivo. "
-                    : ""}
-                  Confira o tipo de cada linha. Pagamentos repetidos são
-                  mantidos. O valor mostrado na revisão é o do arquivo.
+                  Valores negativos são compras. Positivos são créditos,
+                  estornos ou pagamentos de fatura. Confira o tipo de cada
+                  linha. Pagamentos repetidos são mantidos. O valor mostrado na
+                  revisão é o do arquivo.
                 </p>
                 <label>
                   Fatura de destino · opcional
@@ -636,10 +642,11 @@ function CardForm({
                           checked={r.included}
                           disabled={r.blocked}
                           onChange={(ev) => {
-                            const fresh = skip.filter(
-                              (n) => n !== i && n !== -i - 1,
+                            exclude(
+                              ev.target.checked
+                                ? skip.filter((n) => n !== i)
+                                : [...skip, i],
                             );
-                            exclude([...fresh, ev.target.checked ? -i - 1 : i]);
                             confirm(false);
                           }}
                         />
@@ -649,7 +656,13 @@ function CardForm({
                             {br(r.date)} · {r.position}/{r.count} · vence{" "}
                             {br(r.bill.due)}
                           </small>
-                          {r.reason && <small>{r.reason}</small>}
+                          {r.reason && (
+                            <small
+                              className={!r.blocked ? "duplicateWarning" : ""}
+                            >
+                              {r.reason}
+                            </small>
+                          )}
                         </span>
                       </label>
                       <select
@@ -661,7 +674,7 @@ function CardForm({
                             ...kinds,
                             [i]: ev.target.value as CardKind,
                           });
-                          exclude(skip.filter((n) => n !== i && n !== -i - 1));
+                          exclude(skip.filter((n) => n !== i));
                           confirm(false);
                         }}
                       >

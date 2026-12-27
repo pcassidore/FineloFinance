@@ -1,0 +1,134 @@
+.periodSwitch {
+  display: inline-flex;
+  justify-self: start;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 4px;
+  gap: 3px;
+  max-width: 100%;
+}
+.periodSwitch button {
+  padding: 9px 15px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  gap: 7px;
+  color: var(--dim);
+}
+.periodSwitch [aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+}
+[data-theme="dark"] .periodSwitch [aria-pressed="true"] {
+  background: #96f4cd;
+  color: #0c3340;
+}
+.yearTable {
+  min-width: 0;
+  margin-top: 12px;
+}
+.yearTable header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 15px;
+}
+.yearTable small {
+  color: var(--dim);
+}
+.yearRow {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 0.58fr repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  text-align: right;
+  padding: 13px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  position: relative;
+  overflow-wrap: anywhere;
+}
+.yearRow > :first-child {
+  text-align: left;
+}
+.yearHead {
+  font-size: 12px;
+  color: var(--dim);
+  font-weight: 700;
+}
+button.yearRow:hover,
+.yearTotal {
+  background: color-mix(in srgb, var(--green) 9%, transparent);
+  border-radius: 8px;
+}
+.yearBars {
+  position: absolute;
+  inset: auto 10px 1px;
+  display: grid;
+  gap: 1px;
+}
+.yearBars i,
+.ledger .yearBars i {
+  background: #28b288;
+  height: 2px;
+  display: block;
+  border-radius: 3px;
+}
+.yearBars i + i,
+.ledger .yearBars i + i {
+  background: #ee9768;
+}
+.yearTotal {
+  margin-top: 6px;
+  border: 0;
+}
+.paymentNote {
+  padding: 10px 12px;
+  border-left: 3px solid var(--green);
+  background: color-mix(in srgb, var(--green) 6%, transparent);
+  font-size: 13px;
+}
+.editor .duplicateWarning,
+.ledger .duplicateWarning {
+  display: inline-block;
+  font-weight: 800;
+  background: #ffec91;
+  color: #654500;
+  padding: 4px 7px;
+  border-radius: 6px;
+  margin-top: 4px;
+}
+[data-theme="dark"] .duplicateWarning {
+  color: #ffe87d;
+  background: #463b15;
+}
+@media (max-width: 620px) {
+  .periodSwitch {
+    width: 100%;
+  }
+  .periodSwitch button {
+    flex: 1 0 auto;
+    padding: 9px 5px;
+    font-size: 12px;
+  }
+  .yearRow {
+    padding: 12px 1px;
+    gap: 4px;
+    font-size: 11px;
+    grid-template-columns: 31px repeat(3, minmax(0, 1fr));
+  }
+  .yearHead {
+    font-size: 10px;
+  }
+  .yearBars {
+    inset: auto 0 1px;
+  }
+}
+@media (max-width: 390px) {
+  .periodSwitch svg {
+    display: none;
+  }
+}

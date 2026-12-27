@@ -1,6 +1,14 @@
 "use client";
+import { PeriodSwitch, YearTable } from "./year";
+import { type Mode, totals } from "./periods";
+
 import { useEffect, useState, useRef, type FormEvent } from "react";
-import { bankAnalysis } from "./reconciliation";
+import {
+  bankAnalysis,
+  matchPayments,
+  cardAnalysis,
+  isBillDebit,
+} from "./reconciliation";
 import Couple from "./couple";
 import { Avatar, Profile, ThemeButton, useAppearance } from "./profile";
 import {
@@ -214,9 +222,14 @@ export default function Home() {
   const [data, setData] = useState<Data | null>(null),
     [busy, setBusy] = useState(true),
     [saving, setSaving] = useState(false);
-  const [mode, setMode] = useState("login"),
+  const [authMode, setMode] = useState("login"),
     [notice, setNotice] = useState(""),
     [show, setShow] = useState(false);
+  const [mode, change] = useState<Mode>("month");
+  function selectMonth(v: string) {
+    setMonth(v);
+    change("month");
+  }
   const [tab, setTab] = useState(0),
     [month, setMonth] = useState(""),
     [masked, setMasked] = useState(false),
@@ -305,6 +318,7 @@ export default function Home() {
   }, [data?.group, data?.user, saving, modal]);
 
   function navigate(i: number) {
+    change("month");
     file(undefined);
     setModal("");
     setTab(i);
@@ -336,7 +350,7 @@ export default function Home() {
     setSaving(true);
     setNotice("");
     try {
-      if (mode === "forgot") {
+      if (authMode === "forgot") {
         const { error } = await client.auth.resetPasswordForEmail(email, {
           redirectTo: location.origin,
         });
@@ -344,13 +358,13 @@ export default function Home() {
         setNotice("Se houver uma conta, você receberá um link por e-mail.");
         return;
       }
-      if (mode === "reset") {
+      if (authMode === "reset") {
         const { error } = await client.auth.updateUser({ password });
         if (error) throw error;
         recovery.current = false;
       } else {
         const result =
-          mode === "register"
+          authMode === "register"
             ? await client.auth.signUp({
                 email,
                 password,
@@ -371,7 +385,7 @@ export default function Home() {
       await reload();
     } catch {
       setNotice(
-        mode === "login"
+        authMode === "login"
           ? "Não foi possível entrar. Confira seu e-mail e senha."
           : "Não foi possível concluir. Confira os dados e tente novamente.",
       );
@@ -386,8 +400,8 @@ export default function Home() {
       </main>
     );
   if (!data) {
-    const login = mode === "login",
-      register = mode === "register";
+    const login = authMode === "login",
+      register = authMode === "register";
     const change = (s: string) => {
       setMode(s);
       setNotice("");
@@ -409,7 +423,7 @@ export default function Home() {
           </div>
           <Waves />
         </section>
-        <form className="enter" onSubmit={auth} key={mode}>
+        <form className="enter" onSubmit={auth} key={authMode}>
           <img
             className="mobileLogo"
             width="150"
@@ -421,7 +435,7 @@ export default function Home() {
               ? "Boas-vindas de volta"
               : register
                 ? "Crie sua conta"
-                : mode === "reset"
+                : authMode === "reset"
                   ? "Defina uma nova senha"
                   : "Recupere sua senha"}
           </h1>
@@ -444,7 +458,7 @@ export default function Home() {
               />
             </label>
           )}
-          {mode !== "reset" && (
+          {authMode !== "reset" && (
             <label>
               E-mail
               <input
@@ -456,7 +470,7 @@ export default function Home() {
               />
             </label>
           )}
-          {mode !== "forgot" && (
+          {authMode !== "forgot" && (
             <label>
               Senha
               <div className="password">
@@ -500,7 +514,7 @@ export default function Home() {
                 ? "Entrar"
                 : register
                   ? "Criar conta"
-                  : mode === "reset"
+                  : authMode === "reset"
                     ? "Salvar senha"
                     : "Enviar link"}
             <ArrowRight />
@@ -533,14 +547,23 @@ export default function Home() {
     .sort((a, b) => b.date.localeCompare(a.date));
   const filtered = list;
   const { net } = bankAnalysis(data.entries);
-  const incoming = list.reduce(
-    (s, e) => s + Math.max(net.get(e.id) ?? e.amount, 0),
-    0,
-  );
-  const outgoing = list.reduce(
-    (s, e) => s - Math.min(net.get(e.id) ?? e.amount, 0),
-    0,
-  );
+  const period = mode === "month" ? month : month.slice(0, 4);
+  const links = matchPayments(data);
+  const cash = data.entries
+    .filter((e) => !e.internal && (!e.state || e.state === "posted"))
+    .map((e) => ({
+      ...e,
+      amount: net.get(e.id) ?? e.amount,
+      linked: links.bank.has(e.id) ? -e.amount : 0,
+    }));
+  const { inflow: incoming, outflow: outgoing, linked } = totals(cash, period);
+  const cards = cardAnalysis(data.lines || []);
+  const purchases = (data.lines || [])
+    .filter((l) => l.due.startsWith(period))
+    .reduce((n, l) => n - (cards.net.get(l.id) || 0), 0);
+  const bills = cash
+    .filter((e) => e.date.startsWith(period) && isBillDebit(e))
+    .reduce((n, e) => n - e.amount, 0);
   const route: Route = (kind, batch) => {
     if (kind !== batch.kind) return;
     navigate(kind === "bank" ? 1 : 6);
@@ -554,7 +577,7 @@ export default function Home() {
       localStorage.setItem(storage, JSON.stringify(next));
       setData(next);
     } else await reload(next.group);
-    if (period) setMonth(period);
+    if (period) selectMonth(period);
     bump((v) => v + 1);
     if (again) {
       setModal("Importar fatura");
@@ -728,20 +751,28 @@ export default function Home() {
             {(tab < 3 || tab === 6) && (
               <div className="month">
                 <button
-                  aria-label="Mês anterior"
-                  onClick={() => setMonth(shift(month, -1))}
+                  aria-label={
+                    mode === "month" ? "Mês anterior" : "Ano anterior"
+                  }
+                  onClick={() =>
+                    setMonth(shift(month, mode === "month" ? -1 : -12))
+                  }
                 >
                   <ChevronLeft />
                 </button>
                 <span className="enter" key={month}>
-                  {monthName(month)}
+                  {mode === "month" ? monthName(month) : month.slice(0, 4)}
                 </span>
                 <button
-                  aria-label="Próximo mês"
+                  aria-label={mode === "month" ? "Próximo mês" : "Próximo ano"}
                   disabled={
-                    tab !== 1 && tab !== 6 && month >= today.slice(0, 7)
+                    tab !== 1 &&
+                    tab !== 6 &&
+                    period >= today.slice(0, period.length)
                   }
-                  onClick={() => setMonth(shift(month, 1))}
+                  onClick={() =>
+                    setMonth(shift(month, mode === "month" ? 1 : 12))
+                  }
                 >
                   <ChevronRight />
                 </button>
@@ -769,8 +800,22 @@ export default function Home() {
               </button>
             )}
           </div>
+          {[0, 1, 6].includes(tab) && (
+            <PeriodSwitch mode={mode} change={change} />
+          )}
           {notice && !modal && <p role="status">{notice}</p>}
-          {tab === 0 && (
+          {tab === 0 && mode === "months" && (
+            <section className="panel">
+              <YearTable
+                year={period}
+                rows={cash}
+                money={money}
+                selectMonth={selectMonth}
+                masked={masked}
+              />
+            </section>
+          )}
+          {tab === 0 && mode !== "months" && (
             <>
               <div className="summary">
                 {["Saldo em contas", "Entradas", "Saídas"].map((label, i) => {
@@ -785,21 +830,59 @@ export default function Home() {
                         {label}
                       </div>
                       <b className="enter" key={month + revision}>
-                        {money([balance(data, month), incoming, outgoing][i])}
+                        {money(
+                          [
+                            balance(
+                              data,
+                              mode === "year" ? period + "-12" : month,
+                            ),
+                            incoming,
+                            outgoing,
+                          ][i],
+                        )}
                       </b>
                     </section>
                   );
                 })}
               </div>
-              <div className="middle">
-                <Chart
-                  key={month + revision}
-                  data={data}
-                  masked={masked}
-                  month={month}
-                />
-                {goals}
-              </div>
+              {(bills > 0 || purchases > 0) && (
+                <section className="panel">
+                  <header>
+                    <h2>Consumo sem dupla contagem</h2>
+                    <b>{money(outgoing - bills + purchases)}</b>
+                  </header>
+                  <p>
+                    Saídas sem pagamentos de fatura · {money(outgoing - bills)}{" "}
+                    · Compras líquidas no cartão · {money(purchases)}
+                  </p>
+                  <small>
+                    Pagamentos de fatura nas saídas da conta · {money(bills)} ·
+                    Conciliados com cartões · {money(linked)}. Pagamentos não
+                    são receita nem nova compra.
+                  </small>
+                </section>
+              )}
+              {mode === "year" ? (
+                <section className="panel">
+                  <YearTable
+                    year={period}
+                    rows={cash}
+                    money={money}
+                    selectMonth={selectMonth}
+                    masked={masked}
+                  />
+                </section>
+              ) : (
+                <div className="middle">
+                  <Chart
+                    key={month + revision}
+                    data={data}
+                    masked={masked}
+                    month={month}
+                  />
+                  {goals}
+                </div>
+              )}
             </>
           )}
           {tab === 4 && (
@@ -839,11 +922,15 @@ export default function Home() {
           {tab === 3 && goals}
           {tab === 6 ? (
             <Cards
+              mode={mode}
+              selectMonth={selectMonth}
               key={"cards-" + data.group}
               {...{ pending, route, data, money, month, modal, open, done }}
             />
           ) : (
             <Banking
+              mode={mode}
+              selectMonth={selectMonth}
               pending={pending}
               route={route}
               key={"banking-" + data.group}
@@ -864,7 +951,7 @@ export default function Home() {
               done={done}
             />
           )}
-          {tab === 0 && (
+          {tab === 0 && mode === "month" && (
             <section className="panel movements">
               <header>
                 <h2>

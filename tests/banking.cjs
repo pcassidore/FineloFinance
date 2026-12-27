@@ -73,9 +73,27 @@ const { chromium } = require("playwright"),
       await p.locator("dialog[open] input[type=file]").setInputFiles({
         name: "teste.csv",
         mimeType: "text/csv",
-        buffer: Buffer.from("Data;Descrição;Valor\n" + a.date + ";Pix;90,30"),
+        buffer: Buffer.from(
+          "Data;Descrição;Valor\n" +
+            [
+              "Pix;90,30",
+              "Loja A;-90,30",
+              "Loja B;-90,30",
+              "Loja A;90,30",
+              "Loja A;-90,30",
+            ]
+              .map((v) => a.date + ";" + v)
+              .join("\n"),
+        ),
       });
       await click("Abrir em Movimentações");
+      const boxes = p.locator("dialog .previewLine input[type=checkbox]");
+      await boxes.first().waitFor();
+      assert.equal(await p.locator("dialog .duplicateWarning").count(), 1);
+      for (let i = 1; i < 5; i++) {
+        assert.ok(await boxes.nth(i).isChecked());
+        await boxes.nth(i).uncheck();
+      }
       await click("Importar selecionados");
       await p.getByText("Pix", { exact: true }).waitFor();
       assert.equal((await data()).entries[0].amount, 9030);
