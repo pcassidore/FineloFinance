@@ -144,7 +144,13 @@ export function Planning({
         estimado depende das faturas importadas e dos pagamentos conciliados.
       </p>
       {visible.map((card) => {
-        const plan = forecast(card, ledger, analysis.net, today);
+        const plan = forecast(
+          card,
+          ledger,
+          analysis.net,
+          today,
+          analysis.matches,
+        );
         const rows = plan.schedule.slice(
           0,
           range ||
@@ -185,7 +191,7 @@ export function Planning({
                 )}
               </div>
               <div>
-                <small>Limite comprometido</small>
+                <small>Limite principal comprometido</small>
                 <strong>{money(plan.used)}</strong>
                 <small>
                   {card.limit ? pct + "% do limite" : "Saldo em aberto"}
@@ -194,7 +200,7 @@ export function Planning({
               <div>
                 <small>Parcelas a vencer</small>
                 <strong>{money(plan.future)}</strong>
-                <small>Incluídas no comprometido · todos os meses</small>
+                <small>Todos os meses · inclui Pix parcelado</small>
               </div>
             </div>
             {card.limit > 0 && (
@@ -204,6 +210,29 @@ export function Planning({
                     width: Math.min(100, (plan.used * 100) / card.limit) + "%",
                   }}
                 />
+              </div>
+            )}
+            {plan.additional > 0 && (
+              <div className="cardFigures">
+                <span>
+                  Pix no Crédito · limite adicional em uso
+                  <b>{money(plan.additional)}</b>
+                </span>
+                <span>
+                  Total em aberto nas faturas e projeções
+                  <b>{money(plan.used + plan.additional)}</b>
+                </span>
+                <small>
+                  O Pix entra na fatura pelo valor cobrado, com os encargos já
+                  incluídos no lançamento. Não reduz o limite principal. O saldo
+                  disponível do limite adicional é desconhecido.
+                </small>
+                {plan.prorated && (
+                  <small>
+                    O pagamento parcial foi distribuído proporcionalmente entre
+                    os dois limites para esta estimativa.
+                  </small>
+                )}
               </div>
             )}
             {plan.overdue > 0 && (
@@ -264,6 +293,12 @@ export function Planning({
                     <span>
                       Parcelas estimadas adicionais<b>{money(r.extra)}</b>
                     </span>
+                    {r.pixPending > 0 && (
+                      <span>
+                        Do saldo a pagar, Pix no Crédito
+                        <b>{money(r.pixPending)}</b>
+                      </span>
+                    )}
                     {r.estimates.map((x, i) => (
                       <span key={i}>
                         {x.name} · parcela {x.position}/{x.count}

@@ -21,6 +21,7 @@ import {
   installment,
   schedule,
   pastCutoff,
+  isAdditionalPix,
   type Card,
   type Line,
 } from "./cycle";
@@ -318,6 +319,10 @@ export function Cards(props: Props) {
                         </i>
                         <div>
                           <strong>{l.name}</strong>
+                          {kind === "purchase" &&
+                            isAdditionalPix(byId(l.card)!, l.name) && (
+                              <small>Pix no Crédito · limite adicional</small>
+                            )}
                           {kind === "payment" && (
                             <small>
                               {link

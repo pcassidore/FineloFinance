@@ -90,3 +90,54 @@ assert.deepEqual(coverage(data, [], settlement(data.lines), links), []);
 console.log(
   "OK limites, estimativas, pagamentos, estornos, histórico e isolamento por cartão",
 );
+const nubank = { ...card, name: "Nubank" };
+const pix = {
+  ...first,
+  id: "pix",
+  name: "Pix no Crédito - Loja",
+  count: 1,
+  amount: -1598,
+};
+const regular = { ...first, count: 1 };
+function simulate(lines, rules = {}) {
+  const a = cardAnalysis(lines, rules);
+  return forecast(
+    nubank,
+    settlement(lines, rules),
+    a.net,
+    "2026-12-27",
+    a.matches,
+  );
+}
+const mixed = simulate([pix, regular]);
+assert.equal(mixed.used, 10000);
+assert.equal(mixed.additional, 1598);
+assert.equal(mixed.schedule[0].pending, 11598);
+assert.equal(mixed.schedule[0].pixPending, 1598);
+assert.equal(project([pix]).used, 1598);
+assert.equal(simulate([{ ...pix, name: "NuPay - Loja" }]).additional, 0);
+const splitPix = simulate([
+  { ...pix, name: "PIX NO CREDITO – Loja 1/3", count: 3 },
+]);
+assert.equal(splitPix.used, 0);
+assert.equal(splitPix.additional, 4794);
+assert.equal(splitPix.future, 4794);
+const reversed = simulate(
+  [pix, regular, { ...refund, name: "Estorno", amount: 1598 }],
+  { "refund:r": "pix" },
+);
+assert.equal(reversed.additional, 0);
+assert.equal(reversed.used, 10000);
+const partial = simulate([pix, regular, { ...pay, amount: 5799 }], {
+  "invoice:p": pix.due,
+});
+assert.equal(partial.additional, 799);
+assert.equal(partial.used, 5000);
+assert.equal(partial.prorated, true);
+const paid = simulate([pix, regular, { ...pay, amount: 11598 }], {
+  "invoice:p": pix.due,
+});
+assert.equal(paid.additional + paid.used, 0);
+console.log(
+  "OK Pix no Crédito, limite principal, parcelas, encargos, estorno e pagamentos",
+);
