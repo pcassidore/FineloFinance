@@ -430,6 +430,7 @@ export async function loadData(preferred?: string) {
       nextOnClosing: c.next_on_closing,
       closing: c.automatic_closing ? undefined : c.closing_day,
       limit: cents(c.base_limit),
+      installmentForecast: p["installmentForecast:" + c.id],
     })),
     lines,
     ...reviewState(p, group),

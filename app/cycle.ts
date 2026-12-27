@@ -7,6 +7,7 @@ export type Card = {
   closing?: number;
   nextOnClosing?: boolean;
   limit: number;
+  installmentForecast?: Record<string, { signature: string; total: number }>;
 };
 export type Line = {
   kind?: CardKind;
@@ -116,6 +117,7 @@ export function forecast(
       paid: number;
       parts: number;
       estimates: {
+        sourceId: string;
         name: string;
         position: number;
         count: number;
@@ -212,6 +214,7 @@ export function forecast(
           continue;
         }
         get(m).estimates.push({
+          sourceId: last.id,
           name: last.name,
           position: i,
           count: last.count,
@@ -226,13 +229,28 @@ export function forecast(
   let additional = 0,
     prorated = false,
     used = 0,
+    currentParts = 0,
     future = 0,
     overdue = 0,
     estimated = 0;
   const schedule = [...months.values()]
     .sort((a, b) => a.due.localeCompare(b.due))
     .map((row) => {
-      const extra = row.estimates.reduce((n, x) => n + x.amount, 0);
+      const automatic = row.estimates.reduce((n, x) => n + x.amount, 0);
+      // The bank total only covers the exact set of unposted installments reviewed.
+      // A new import, refund or plan change invalidates the snapshot automatically.
+      const signature = row.estimates
+        .map((x) => [x.sourceId, x.position, x.count, x.amount].join(":"))
+        .sort()
+        .join("|");
+      const snapshot = card.installmentForecast?.[row.due];
+      const confirmed =
+        !!signature &&
+        snapshot?.signature === signature &&
+        Number.isSafeInteger(snapshot.total) &&
+        snapshot.total > 0;
+      const extra = confirmed ? snapshot.total : automatic;
+      const rounding = extra - automatic;
       const balance = row.posted - row.paid + extra;
       const pending = Math.max(0, balance);
       const extraPix = row.estimates.reduce(
@@ -251,8 +269,19 @@ export function forecast(
       used += pending - pixPending;
       estimated += extra;
       if (row.due < today) overdue += pending;
+      else if (row.due.startsWith(first))
+        currentParts = Math.min(pending, row.parts + extra);
       else future += Math.min(pending, row.parts + extra);
-      return { ...row, extra, balance, pending, pixPending };
+      return {
+        ...row,
+        extra,
+        balance,
+        pending,
+        pixPending,
+        signature,
+        confirmed,
+        rounding,
+      };
     })
     .filter((r) => r.due >= today);
   return {
@@ -260,6 +289,7 @@ export function forecast(
     additional,
     prorated,
     available: card.limit - used,
+    currentParts,
     future,
     estimated,
     overdue,

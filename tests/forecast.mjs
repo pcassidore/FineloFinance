@@ -42,7 +42,13 @@ function project(lines, rules = {}, today = "2026-12-27") {
 }
 const plan = project([first, second]);
 assert.equal(plan.available, 19998);
-assert.equal(plan.future, 30002);
+assert.equal(plan.currentParts, 10000);
+assert.equal(plan.future, 20002);
+assert.equal(project([first, second], {}, "2027-01-12").currentParts, 10000);
+const rolled = project([first, second], {}, "2027-01-13");
+assert.equal(rolled.currentParts, 10001);
+assert.equal(rolled.future, 10001);
+assert.equal(project([first, second, third]).future, 20001);
 assert.equal(plan.schedule[2].extra, 10001);
 assert.equal(plan.schedule.length, 12);
 assert.equal(project([first, second, third]).estimated, 0);
@@ -51,6 +57,8 @@ assert.equal(project([first, { ...first, id: "dup" }, second]).used, 60002);
 assert.equal(project([first, { ...second, card: "b" }]).used, 30000);
 const refund = { ...first, id: "r", kind: "refund", amount: 10000 };
 assert.equal(project([first, refund]).used, 0);
+assert.equal(project([first, refund]).future, 0);
+assert.equal(project([first, refund]).currentParts, 0);
 const pay = { ...refund, kind: "payment", id: "p", amount: 9000 };
 assert.equal(project([first, pay], { "invoice:p": first.due }).used, 21000);
 assert.equal(project([first, pay]).used, 30000);
@@ -121,7 +129,8 @@ const splitPix = simulate([
 ]);
 assert.equal(splitPix.used, 0);
 assert.equal(splitPix.additional, 4794);
-assert.equal(splitPix.future, 4794);
+assert.equal(splitPix.currentParts, 1598);
+assert.equal(splitPix.future, 3196);
 const reversed = simulate(
   [pix, regular, { ...refund, name: "Estorno", amount: 1598 }],
   { "refund:r": "pix" },
@@ -141,3 +150,24 @@ assert.equal(paid.additional + paid.used, 0);
 console.log(
   "OK Pix no Crédito, limite principal, parcelas, encargos, estorno e pagamentos",
 );
+const base = project([first]);
+const adjusted = {
+  ...card,
+  installmentForecast: {
+    [second.due]: { signature: base.schedule[1].signature, total: 9998 },
+  },
+};
+function adjustedPlan(lines) {
+  return forecast(
+    adjusted,
+    settlement(lines),
+    cardAnalysis(lines).net,
+    "2026-12-27",
+  );
+}
+assert.equal(adjustedPlan([first]).future, 19998);
+assert.equal(adjustedPlan([first]).used, 29998);
+assert.equal(adjustedPlan([first]).schedule[1].rounding, -2);
+assert.equal(adjustedPlan([first, second]).future, 20002);
+assert.equal(adjustedPlan([first, refund]).future, 0);
+assert.equal(adjustedPlan([first, { ...first, id: "another" }]).future, 40000);

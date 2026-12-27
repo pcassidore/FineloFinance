@@ -240,7 +240,11 @@ export function Cards(props: Props) {
                               Compras originais <b>{money(original)}</b>
                             </span>
                             <span>
-                              Estornos e créditos <b>{money(credits)}</b>
+                              Estornos e créditos <b>{money(-credits || 0)}</b>
+                            </span>
+                            <span>
+                              Total líquido da fatura{" "}
+                              <b>{money(original - credits)}</b>
                             </span>
                             <span>
                               Pagamentos aplicados <b>{money(paid)}</b>
@@ -292,7 +296,6 @@ export function Cards(props: Props) {
                     amount: analysis.net.get(l.id) ?? l.amount,
                     date: l.due,
                     payment: kindOf(l) === "payment" ? l.amount : 0,
-                    adjustment: analysis.adjustment.get(l.id),
                     balanceEffect:
                       kindOf(l) === "payment" && !ledger.applied.has(l.id)
                         ? 0
@@ -360,22 +363,26 @@ export function Cards(props: Props) {
                           {kind === "refund" && (
                             <small>
                               {original
-                                ? "Abate " +
+                                ? "Estorno · sem entrada · anula " +
                                   original.name +
                                   " · fatura de " +
                                   br(original.due)
-                                : "Crédito aplicado à fatura · compra não localizada"}
+                                : "Estorno na fatura · vincule a compra na Central para retirá-la dos gastos"}
                             </small>
                           )}
                           {kind === "purchase" &&
                             analysis.net.get(l.id) === 0 && (
-                              <small className="positive">
-                                Compra estornada · fora dos gastos
-                              </small>
+                              <small>Compra estornada · fora dos gastos</small>
                             )}
                         </div>
-                        <b className={l.amount > 0 ? "positive" : ""}>
-                          {money(l.amount)}
+                        <b className={kind === "payment" ? "positive" : ""}>
+                          {kind === "refund" ||
+                          (kind === "purchase" &&
+                            analysis.net.get(l.id) === 0) ? (
+                            <s>{money(Math.abs(l.amount))}</s>
+                          ) : (
+                            money(l.amount)
+                          )}
                         </b>
                       </article>
                     );

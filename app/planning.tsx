@@ -198,9 +198,12 @@ export function Planning({
                 </small>
               </div>
               <div>
-                <small>Parcelas a vencer</small>
+                <small>Parcelas após a fatura atual</small>
                 <strong>{money(plan.future)}</strong>
-                <small>Todos os meses · inclui Pix parcelado</small>
+                <small>
+                  A partir de {monthName(plan.schedule[1].due.slice(0, 7))} ·
+                  até a última parcela
+                </small>
               </div>
             </div>
             {card.limit > 0 && (
@@ -235,6 +238,26 @@ export function Planning({
                 )}
               </div>
             )}
+            <div className="cardFigures">
+              <span>
+                Parcelas na fatura atual · vence em{" "}
+                {plan.schedule[0].due.split("-").reverse().join("/")}
+                <b>{money(plan.currentParts)}</b>
+              </span>
+              <span>
+                Total de parcelas em aberto, incluindo a atual
+                <b>{money(plan.currentParts + plan.future)}</b>
+              </span>
+            </div>
+            {plan.schedule.some((r) => r.confirmed) && (
+              <p>
+                Parcelas conferidas com o banco ·{" "}
+                {plan.schedule
+                  .filter((r) => r.confirmed)
+                  .map((r) => monthName(r.due.slice(0, 7)))
+                  .join(", ")}
+              </p>
+            )}
             {plan.overdue > 0 && (
               <p>
                 Há {money(plan.overdue)} em faturas vencidas sem quitação
@@ -251,11 +274,11 @@ export function Planning({
             <h3>Próximas faturas</h3>
             <p>
               Saldo a pagar após créditos e pagamentos. As barras mostram a
-              parte registrada e a estimada para cada vencimento.
+              parte registrada e a prevista para cada vencimento.
             </p>
             <div className="forecastKey">
               <span>Registrado</span>
-              <span>Estimado</span>
+              <span>Previsto</span>
             </div>
             {rows.map((r) => {
               const recorded = Math.max(0, r.posted - r.paid);
@@ -291,12 +314,21 @@ export function Planning({
                       Parcelas já registradas nas compras<b>{money(r.parts)}</b>
                     </span>
                     <span>
-                      Parcelas estimadas adicionais<b>{money(r.extra)}</b>
+                      {r.confirmed
+                        ? "Parcelas informadas pelo banco"
+                        : "Parcelas estimadas adicionais"}
+                      <b>{money(r.extra)}</b>
                     </span>
                     {r.pixPending > 0 && (
                       <span>
                         Do saldo a pagar, Pix no Crédito
                         <b>{money(r.pixPending)}</b>
+                      </span>
+                    )}
+                    {r.confirmed && (
+                      <span>
+                        Diferença sobre as estimativas abaixo
+                        <b>{money(r.rounding)}</b>
                       </span>
                     )}
                     {r.estimates.map((x, i) => (
@@ -314,9 +346,11 @@ export function Planning({
             })}
             {plan.estimated > 0 && (
               <p>
-                Estimamos as parcelas restantes pelo último valor registrado.
-                Uma parcela estornada interrompe a estimativa até outro
-                lançamento. As estimativas não alteram a Visão Geral.
+                As estimativas usam o último valor registrado. Totais informados
+                pelo banco substituem a estimativa enquanto as parcelas
+                previstas forem as mesmas. Uma parcela estornada interrompe a
+                estimativa até outro lançamento. As estimativas não alteram a
+                Visão Geral.
               </p>
             )}
           </article>

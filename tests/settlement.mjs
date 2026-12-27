@@ -52,17 +52,30 @@ const refund = {
 };
 const rows = [line, refund];
 const first = cardAnalysis(rows);
-assert.equal(first.adjustment.get("refund"), 20000);
+assert.equal(first.net.get("refund"), 0);
 const metrics = rows.map((l) => ({
   date: l.due,
   amount: first.net.get(l.id),
-  adjustment: first.adjustment.get(l.id),
   balanceEffect: l.amount,
 }));
-assert.equal(totals(metrics, "2027", true).outflow, -20000);
+assert.deepEqual(totals(metrics, "2027", true), {
+  inflow: 0,
+  outflow: 0,
+  result: -20000,
+  linked: 0,
+});
 const linked = cardAnalysis(rows, { "refund:refund": "buy" });
 assert.equal(linked.net.get("buy"), 0);
-assert.equal(linked.adjustment.size, 0);
+const reversed = metrics.map((m, i) => ({
+  ...m,
+  amount: linked.net.get(rows[i].id),
+}));
+for (const period of ["2026", "2027", ""]) {
+  const summary = totals(reversed, period, true);
+  assert.equal(summary.inflow, 0);
+  assert.equal(summary.outflow, 0);
+}
+assert.equal(totals(reversed, "", true).result, 0);
 assert.equal(
   cardAnalysis([line, { ...refund, card: "b" }], { "refund:refund": "buy" })
     .matches.size,

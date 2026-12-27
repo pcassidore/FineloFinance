@@ -83,6 +83,8 @@ const { chromium } = require("playwright"),
       await p.getByText("Compra teste", { exact: true }).waitFor();
       assert.equal((await snap()).lines.length, 4);
       await click("Limites e projeções");
+      await p.getByText("Parcelas após a fatura atual").waitFor();
+      await p.getByText(/Total de parcelas em aberto/).waitFor();
       await click("Informar limite");
       await p.getByLabel("Limite total (R$)").fill("1.500,00");
       await check();
@@ -127,6 +129,7 @@ const { chromium } = require("playwright"),
       );
       await click("Importar selecionados");
       await p.getByText("Compra estornada", { exact: false }).waitFor();
+      assert.equal(await p.locator(".movement s").count(), 2);
       const dueStats = await p.locator(".flowStats b").allTextContents();
       assert.ok(dueStats[1].includes("33,33") && dueStats[2].includes("33,33"));
       await click("Mês anterior");

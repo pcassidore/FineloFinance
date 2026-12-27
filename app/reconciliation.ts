@@ -175,19 +175,16 @@ export function cardAnalysis(lines: Line[], rules: Reviews = {}) {
             : "other",
     })),
   );
-  const adjustment = new Map<string, number>();
+  // Unmatched credits affect invoice balances only. A match cancels the original expense.
   const payments = new Map<string, string[]>();
   for (const l of lines) {
     if (l.amount > 0) result.net.set(l.id, 0);
-    if (kindOf(l) === "refund" && !result.matches.has(l.id))
-      adjustment.set(l.id, l.amount);
     if (kindOf(l) !== "payment") continue;
     const key = [l.card, l.date, l.amount, normalize(l.name)].join(":");
     payments.set(key, [...(payments.get(key) || []), l.id]);
   }
   return {
     ...result,
-    adjustment,
     repeated: new Set(
       [...payments.values()].filter((ids) => ids.length > 1).flat(),
     ),

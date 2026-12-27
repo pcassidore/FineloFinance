@@ -566,11 +566,7 @@ export default function Home() {
   const cards = cardAnalysis(data.lines || [], data.cardReview);
   const purchases = (data.lines || [])
     .filter((l) => l.due.startsWith(period))
-    .reduce(
-      (n, l) =>
-        n - (cards.net.get(l.id) || 0) - (cards.adjustment.get(l.id) || 0),
-      0,
-    );
+    .reduce((n, l) => n - (cards.net.get(l.id) || 0), 0);
   const bills = cash
     .filter((e) => e.date.startsWith(period) && isBillDebit(e))
     .reduce((n, e) => n - e.amount, 0);

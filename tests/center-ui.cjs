@@ -79,7 +79,7 @@ const { chromium } = require("playwright"),
       });
       await enter();
       const stats = () => p.locator(".flowStats b").allTextContents();
-      assert.ok((await stats())[1].includes("70,00"));
+      assert.ok((await stats())[1].includes("171,32")); // Unlinked credit only affects the invoice balance.
       assert.ok((await stats())[2].includes("70,00"));
       await click("Central de Conciliação");
       await check();
@@ -102,6 +102,7 @@ const { chromium } = require("playwright"),
       await check();
       await p.reload();
       await enter();
+      assert.ok((await stats())[1].includes("70,00"));
       assert.ok((await stats())[2].includes("58,00"));
       await click("Central de Conciliação");
       await click("Histórico · 4");
