@@ -1,3 +1,4 @@
+import { reviewState, type ReviewEvent } from "./review-save";
 import type { Card, Line } from "./cycle";
 import { createClient } from "@supabase/supabase-js";
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -61,6 +62,7 @@ export type Personal = {
   avatar?: string;
 };
 export type Data = {
+  cardHistory?: ReviewEvent[];
   cardReview?: Record<string, string>;
   transferRules?: Record<string, boolean>;
   cards?: Card[];
@@ -429,7 +431,7 @@ export async function loadData(preferred?: string) {
       limit: cents(c.base_limit),
     })),
     lines,
-    cardReview: p["cardReview:" + group] || {},
+    ...reviewState(p, group),
     transferRules: p["transfers:" + group] || {},
     spaces: groups.data,
     people,

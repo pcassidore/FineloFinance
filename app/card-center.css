@@ -4,7 +4,7 @@
 }
 .cardCenter header,
 .centerTabs,
-.reviewControl form {
+.reviewControl .reviewPick {
   display: flex;
   gap: 10px;
   align-items: center;
@@ -56,7 +56,7 @@
   background: color-mix(in srgb, var(--green) 15%, transparent);
   border-color: var(--green);
 }
-.reviewControl form {
+.reviewControl .reviewPick {
   align-items: end;
   margin: 12px 0;
 }
@@ -97,4 +97,47 @@
   .reviewControl button {
     width: 100%;
   }
+}
+.cardCenter .reviewStatus {
+  display: inline-block;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  background: color-mix(in srgb, #d99812 15%, transparent);
+  color: var(--ink);
+  padding: 5px 10px;
+  margin: 4px 0;
+}
+.cardCenter .reviewStatus[data-state="Confirmado"],
+.cardCenter .reviewStatus[data-state="Automático"] {
+  background: color-mix(in srgb, var(--green) 18%, transparent);
+}
+.cardCenter .reviewStatus[data-state="Não verificado"],
+.cardCenter [role="alert"] {
+  background: color-mix(in srgb, #e98060 22%, transparent);
+  color: var(--ink);
+}
+.cardCenter .advance {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  border-radius: 10px;
+  padding: 12px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+.cardCenter .advance small:last-child {
+  margin-bottom: 0;
+}
+.cardCenter .reviewControl .primary {
+  padding: 13px 16px;
+}
+.cardCenter .paymentNote[role] {
+  position: sticky;
+  top: 8px;
+  z-index: 2;
+  background: var(--ink);
+  color: var(--paper, white);
+}
+[data-theme="dark"] .cardCenter .paymentNote[role] {
+  color: #102939;
 }

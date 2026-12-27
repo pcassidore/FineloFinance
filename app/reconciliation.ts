@@ -395,3 +395,35 @@ export function settlement(
     .map((g) => g.sort((a, b) => a.id.localeCompare(b.id)));
   return { rows, bills: [...bills.values()], applied, duplicates };
 }
+// Use the statement date, not the final balance of the cycle, for advances.
+export function paymentTiming(
+  payment: Line,
+  bill: { card: string; due: string; closing: string },
+  lines: Line[],
+  applied: Map<string, string>,
+) {
+  if (payment.card !== bill.card || kindOf(payment) !== "payment") return;
+  let atDate = 0,
+    later = 0,
+    hasPurchase = false;
+  for (const l of lines) {
+    if (l.id === payment.id || l.card !== bill.card) continue;
+    const isPayment = kindOf(l) === "payment";
+    if ((isPayment ? applied.get(l.id) : l.due) !== bill.due) continue;
+    if (l.date <= payment.date) {
+      if (kindOf(l) === "purchase") hasPurchase = true;
+      atDate -= l.amount;
+    } else later -= l.amount;
+  }
+  if (!hasPurchase) return;
+  const gap = payment.amount - atDate;
+  const early = payment.date < bill.closing;
+  return {
+    atDate,
+    later,
+    gap,
+    early,
+    remaining: later - gap,
+    near: atDate > 0 && Math.abs(gap) <= 5,
+  };
+}

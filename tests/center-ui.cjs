@@ -84,14 +84,14 @@ const { chromium } = require("playwright"),
       await click("Central de Conciliação");
       await check();
       await p.getByLabel("Débito bancário").selectOption("e0");
-      await click("Vincular débito");
+      await click("Confirmar débito");
       await p.getByText(/Débito conciliado/).waitFor();
       await p.getByLabel("Fatura de destino").selectOption({ index: 1 });
-      await click("Vincular fatura");
+      await click("Confirmar fatura");
       await p.getByText(/Abate a fatura de/).waitFor();
       await click("Estornos · 1");
       await p.getByLabel("Compra ou parcela").selectOption("l0");
-      await click("Vincular compra");
+      await click("Confirmar compra");
       await p.getByText(/Abate .*Loja virtual.*Parcela 1/).waitFor();
       await check();
       await click("Duplicidades · 1");
@@ -104,12 +104,18 @@ const { chromium } = require("playwright"),
       await enter();
       assert.ok((await stats())[2].includes("58,00"));
       await click("Central de Conciliação");
+      await click("Histórico · 4");
+      await check();
+      await click("Pagamentos · 1");
+      await p.getByText(/Pagamento antecipado/).waitFor();
       await click("Desfazer decisão · Fatura de destino");
       await click("Desfazer decisão · Débito bancário");
       await click("Estornos · 1");
       await click("Desfazer decisão · Compra ou parcela");
       await click("Duplicidades · 1");
       await click("Desfazer decisão");
+      await click("Histórico · 8");
+      await check();
       await click("Faturas");
       assert.ok((await stats())[2].includes("70,00"));
       assert.equal(

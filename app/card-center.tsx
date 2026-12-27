@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { verifiedReview, reviewState } from "./review-save";
+import { useRef, useState } from "react";
 import { client, type Data, type Entry } from "./finance";
 import type { Line } from "./cycle";
 import {
   kindOf,
+  paymentTiming,
   refundCandidate,
   isBillDebit,
   type matchPayments,
@@ -20,7 +22,7 @@ type Props = {
   analysis: ReturnType<typeof cardAnalysis>;
   links: ReturnType<typeof matchPayments>;
   money: (n: number) => string;
-  done: (next: Data) => Promise<void>;
+  updateReview: (next: Data) => void;
 };
 export function CardCenter({
   data,
@@ -29,11 +31,14 @@ export function CardCenter({
   analysis,
   links,
   money,
-  done,
+  updateReview,
   period,
 }: Props) {
   const [tab, setTab] = useState(0),
-    [saving, busy] = useState(false),
+    [saving, busy] = useState(""),
+    [failure, setFailure] = useState(""),
+    [draft, setDraft] = useState<Record<string, string>>({}),
+    lock = useRef(false),
     [message, notify] = useState(""),
     [history, all] = useState(true);
   const rules = data.cardReview || {};
@@ -73,36 +78,99 @@ export function CardCenter({
     )
     .sort((a, b) => b.date.localeCompare(a.date));
   async function save(l: Line, action: Action, value: string | null) {
-    if (!own(l) || saving) return;
-    busy(true);
+    if (!own(l) || saving || lock.current) return;
+    const key = action + ":" + l.id;
+    lock.current = true;
+    busy(key);
     notify("");
+    setFailure("");
     try {
-      const key = action + ":" + l.id;
-      const cardReview = { ...rules };
-      if (value === null) delete cardReview[key];
-      else cardReview[key] = value;
+      const event = {
+        key,
+        value,
+        previous: rules[key] ?? null,
+        at: new Date().toISOString(),
+        receipt: crypto.randomUUID(),
+      };
+      let state = {
+        cardReview: { ...rules },
+        cardHistory: [...(data.cardHistory || []), event],
+      };
+      if (value === null) delete state.cardReview[key];
+      else state.cardReview[key] = value;
       if (data.user !== "demo") {
-        const { error } = await client!.rpc("review_card_line", {
-          g: data.group,
-          item: l.id,
-          action_name: action,
-          choice: value,
-        });
-        if (error) throw error;
+        state = await verifiedReview(
+          event,
+          async () => {
+            const { error } = await client!
+              .rpc("confirm_card_review", {
+                g: data.group,
+                item: l.id,
+                action_name: action,
+                choice: value,
+                expected: event.previous,
+                receipt: event.receipt,
+              })
+              .abortSignal(AbortSignal.timeout(15000));
+            if (error) throw error;
+          },
+          async () => {
+            const { data: row, error } = await client!
+              .from("user_preferences")
+              .select("preferences")
+              .eq("user_id", data.user)
+              .abortSignal(AbortSignal.timeout(12000))
+              .single();
+            if (error || !row) throw error || Error("unverified");
+            return reviewState(row.preferences, data.group);
+          },
+        );
       }
-      await done({ ...data, cardReview });
+      updateReview({ ...data, ...state });
+      setDraft((old) => {
+        const next = { ...old };
+        delete next[key];
+        return next;
+      });
       notify(
-        value === null
-          ? "Decisão desfeita. A análise automática foi restaurada."
-          : "Revisão salva. O extrato original foi preservado.",
+        (value === null ? "Decisão desfeita. " : "Decisão confirmada. ") +
+          (data.user === "demo"
+            ? "Salva apenas nesta demonstração."
+            : "Gravação verificada no Supabase."),
       );
-    } catch {
+    } catch (error) {
+      setFailure(key);
+      const reason = String((error as { message?: string })?.message || "");
       notify(
-        "Não foi possível salvar. Atualize a tela e confira se o vínculo ainda está disponível.",
+        /desatualizada/.test(reason)
+          ? "A decisão mudou em outra sessão. Atualize a página antes de confirmar novamente."
+          : /incompatível|já utilizado|indisponível/.test(reason)
+            ? "Este vínculo está indisponível. Confira o item e atualize a página."
+            : "Não foi possível verificar a gravação. Confira a conexão e tente novamente ou atualize a página para consultar a decisão.",
       );
     } finally {
-      busy(false);
+      busy("");
+      lock.current = false;
     }
+  }
+  function status(key: string, auto = false) {
+    const state =
+      saving === key
+        ? "Salvando…"
+        : failure === key
+          ? "Não verificado"
+          : draft[key]
+            ? "Seleção pendente"
+            : rules[key]
+              ? "Confirmado"
+              : auto
+                ? "Automático"
+                : "Pendente";
+    return (
+      <span className="reviewStatus" data-state={state} aria-live="polite">
+        {state}
+      </span>
+    );
   }
   function control(
     l: Line,
@@ -111,21 +179,31 @@ export function CardCenter({
     options: [string, string][],
     current?: string,
   ) {
-    const rule = rules[action + ":" + l.id];
+    const key = action + ":" + l.id;
+    const rule = rules[key];
+    const selected = options.some(([id]) => id === draft[key])
+      ? draft[key]
+      : options.length === 1 && !current && !rule
+        ? options[0][0]
+        : "";
+    const target =
+      action === "refund" ? "compra" : action === "bank" ? "débito" : "fatura";
     return (
       <div className="reviewControl">
+        {status(key, !!current)}
         {options.length > 0 && (
-          <form
-            key={action + l.id + rule + current}
-            onSubmit={(e) => {
-              e.preventDefault();
-              const v = new FormData(e.currentTarget).get("target");
-              if (v) void save(l, action, String(v));
-            }}
-          >
+          <div className="reviewPick">
             <label>
               {label}
-              <select name="target" required defaultValue="" disabled={saving}>
+              <select
+                value={selected}
+                disabled={!!saving}
+                onChange={(e) => {
+                  setDraft({ ...draft, [key]: e.target.value });
+                  setFailure("");
+                  notify("");
+                }}
+              >
                 <option value="">Selecione para vincular</option>
                 {options.map(([id, name]) => (
                   <option key={id} value={id}>
@@ -134,20 +212,26 @@ export function CardCenter({
                 ))}
               </select>
             </label>
-            <button className="secondary" disabled={saving}>
-              Vincular{" "}
-              {action === "refund"
-                ? "compra"
-                : action === "bank"
-                  ? "débito"
-                  : "fatura"}
+            <button
+              type="button"
+              className="primary"
+              disabled={!!saving || !selected}
+              onClick={() => void save(l, action, selected)}
+            >
+              Confirmar {target}
             </button>
-          </form>
+          </div>
+        )}
+        {selected && (
+          <small>
+            {options.find(([id]) => id === selected)?.[1]} · Clique em Confirmar{" "}
+            {target} para salvar.
+          </small>
         )}
         {rule ? (
           <button
             className="link"
-            disabled={saving}
+            disabled={!!saving}
             onClick={() => save(l, action, null)}
           >
             Desfazer decisão · {label}
@@ -156,7 +240,7 @@ export function CardCenter({
           current && (
             <button
               className="link"
-              disabled={saving}
+              disabled={!!saving}
               onClick={() => save(l, action, "none")}
             >
               Desvincular · {label}
@@ -184,11 +268,38 @@ export function CardCenter({
     (p.count > 1 ? " · Parcela " + p.position + "/" + p.count : "") +
     " · Venc. " +
     br(p.due);
+  const allEvents = data.cardHistory || [];
+  const events = [...allEvents]
+    .reverse()
+    .concat(
+      Object.entries(rules)
+        .filter(([key]) => !allEvents.some((e) => e.key === key))
+        .map(([key, value]) => ({
+          key,
+          value,
+          at: "",
+          previous: null,
+          receipt: key,
+        })),
+    )
+    .filter((e) => scoped.some((l) => e.key.split(":")[1] === l.id));
+  function describe(key: string, value: string | null) {
+    if (value === null) return "Análise automática";
+    if (value === "none") return "Vínculo removido";
+    if (value === "valid") return "Registros legítimos";
+    if (value === "dispute") return "Conferir com o banco";
+    if (key.startsWith("invoice:")) return "Fatura de " + br(value);
+    const target = rows.find((l) => l.id === value);
+    if (target) return purchase(target);
+    const debit = data.entries.find((l) => l.id === value);
+    return debit ? bank(debit) : "Registro indisponível";
+  }
   const sections = [
     "Pagamentos",
     "Estornos",
     "Duplicidades",
     "Débitos sem par",
+    "Histórico",
   ];
   return (
     <section className="cardCenter enter">
@@ -205,7 +316,8 @@ export function CardCenter({
       </header>
       <p>
         Revise seus próprios cartões. O vínculo com o banco confirma a saída da
-        conta. O vínculo com a fatura define qual saldo será abatido.
+        conta. Selecione o destino e clique em Confirmar. O vínculo automático
+        com o banco não confirma a fatura.
       </p>
       <div className="centerTabs">
         {sections.map((s, i) => (
@@ -217,16 +329,16 @@ export function CardCenter({
               notify("");
             }}
           >
-            {s} · {[pays, refunds, repeated, missing][i].length}
+            {s} · {[pays, refunds, repeated, missing, events][i].length}
           </button>
         ))}
       </div>
       {message && (
-        <p className="paymentNote" role="status">
+        <p className="paymentNote" role={failure ? "alert" : "status"}>
           {message}
         </p>
       )}
-      {![pays, refunds, repeated, missing][tab].length && (
+      {![pays, refunds, repeated, missing, events][tab].length && (
         <p>Nenhum item nesta seleção.</p>
       )}
       {tab === 0 &&
@@ -290,6 +402,45 @@ export function CardCenter({
                 ]),
                 due,
               )}
+              {ledger.bills
+                .filter(
+                  (b) =>
+                    b.card === l.card && (b.due === due || choices.includes(b)),
+                )
+                .map((b) => {
+                  const info = paymentTiming(l, b, rows, ledger.applied);
+                  if (!info || (!info.early && (!info.near || info.gap === 0)))
+                    return null;
+                  return (
+                    <div className="advance" key={b.due}>
+                      <strong>
+                        {info.early
+                          ? b.due === due
+                            ? "Pagamento antecipado"
+                            : info.near
+                              ? "Provável pagamento antecipado"
+                              : "Pagamento antes do fechamento"
+                          : "Diferença de centavos"}{" "}
+                        · {br(b.due)}
+                      </strong>
+                      <small>
+                        Saldo até {br(l.date)} · {money(info.atDate)}
+                        {info.gap === 0
+                          ? " · Valor exato"
+                          : " · " +
+                            money(Math.abs(info.gap)) +
+                            (info.gap > 0 ? " a mais" : " a menos")}
+                      </small>
+                      <small>
+                        Lançamentos líquidos posteriores · {money(info.later)} ·{" "}
+                        {b.due === due
+                          ? "Saldo após o vínculo"
+                          : "Se confirmar"}{" "}
+                        · {money(info.remaining)}
+                      </small>
+                    </div>
+                  );
+                })}
               {choices.map((b) => {
                 const remaining = b.original - b.credits - b.paid - l.amount;
                 return (
@@ -376,6 +527,7 @@ export function CardCenter({
                   · {x.id.slice(-6)}
                 </small>
               ))}
+              {status("duplicate:" + l.id)}
               {choice ? (
                 <>
                   <b>
@@ -385,7 +537,7 @@ export function CardCenter({
                   </b>
                   <button
                     className="link"
-                    disabled={saving}
+                    disabled={!!saving}
                     onClick={() => save(l, "duplicate", null)}
                   >
                     Desfazer decisão
@@ -394,19 +546,46 @@ export function CardCenter({
               ) : (
                 <div className="centerTabs">
                   <button
-                    disabled={saving}
+                    disabled={!!saving}
                     onClick={() => save(l, "duplicate", "valid")}
                   >
                     São legítimos
                   </button>
                   <button
-                    disabled={saving}
+                    disabled={!!saving}
                     onClick={() => save(l, "duplicate", "dispute")}
                   >
                     Marcar para contestação
                   </button>
                 </div>
               )}
+            </article>
+          );
+        })}
+      {tab === 4 &&
+        events.map((e) => {
+          const [action, id] = e.key.split(":");
+          const l = scoped.find((x) => x.id === id)!;
+          return (
+            <article key={e.receipt}>
+              {title(l)}
+              <small>
+                {e.at
+                  ? new Date(e.at).toLocaleString("pt-BR")
+                  : "Decisão anterior · data não registrada"}
+              </small>
+              <strong>
+                {
+                  {
+                    invoice: "Fatura",
+                    refund: "Estorno",
+                    bank: "Débito",
+                    duplicate: "Duplicidade",
+                  }[action]
+                }{" "}
+                · {describe(e.key, e.value)}
+              </strong>
+              {e.at && <small>Antes · {describe(e.key, e.previous)}</small>}
             </article>
           );
         })}

@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,19)
+ assert.equal(files.length,20)
  for(const file of files){
    console.log(file)
    await db.exec('begin;'+readFileSync(dir+file,'utf8')+';commit;')
@@ -245,7 +245,22 @@ try {
  await denied(review(r2,'refund',purchaseId),/já utilizado/)
  await sql(review(r1,'refund',null))
  await sql(review(r2,'refund',purchaseId))
+ const receipt=crypto.randomUUID()
+ const confirmReview=(id,target,prior)=>`select confirm_card_review('${g}','${payId}','invoice',${target?"'"+target+"'":"null"},${prior?"'"+prior+"'":"null"},'${id}')`
+ assert.equal(await value(confirmReview(receipt,'2026-11-12',null)),receipt)
+ assert.equal(await value(confirmReview(receipt,'2026-11-12',null)),receipt)
+ const eventCount=()=>value(`select jsonb_array_length(preferences->'cardHistory:${g}') from user_preferences`)
+ assert.equal(await eventCount(),1)
+ await denied(confirmReview(crypto.randomUUID(),null,null),/desatualizada/)
+ await denied(confirmReview(crypto.randomUUID(),'2027-10-12','2026-11-12'),/incompatível/)
+ assert.equal(await eventCount(),1)
+ assert.equal(await value(`select preferences->'cardReview:${g}'->>'invoice:${payId}' from user_preferences`),'2026-11-12')
+ await sql(confirmReview(crypto.randomUUID(),null,'2026-11-12'))
+ assert.equal(await eventCount(),2)
+ assert.equal(await value(`select preferences->'cardHistory:${g}'->1->>'previous' from user_preferences`),'2026-11-12')
+ assert.equal(await value(`select preferences->'cardReview:${g}'->>'duplicate:${payId}' from user_preferences`),'valid')
  await login(b)
+ await denied(confirmReview(crypto.randomUUID(),'2026-11-12',null),/indisponível/)
  await denied(review(payId,'invoice','2026-11-12'),/indisponível/)
  }
  console.log("OK revisão por titular, vínculo exclusivo, fatura e reversão")

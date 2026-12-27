@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  paymentTiming,
   settlement,
   cardAnalysis,
   matchPayments,
@@ -88,4 +89,34 @@ assert.equal(
 );
 console.log(
   "OK fatura anterior, parcial, sem ciclo, estornos entre anos e pagamentos ambíguos",
+);
+const advance = { ...pay, date: "2026-12-04", amount: 15005 };
+const prior = { ...pay, id: "prior", amount: 5000, date: "2026-12-01" };
+const after = { ...line, id: "later", date: "2026-12-05", amount: -1000 };
+const items = [
+  line,
+  prior,
+  after,
+  advance,
+  { ...after, id: "another", card: "b" },
+];
+const allocation = ledger(items, {
+  "invoice:prior": line.due,
+  "invoice:pay": line.due,
+});
+const timing = (a) =>
+  paymentTiming(a, allocation.bills[0], items, allocation.applied);
+assert.deepEqual(timing(advance), {
+  atDate: 15000,
+  later: 1000,
+  gap: 5,
+  early: true,
+  remaining: 995,
+  near: true,
+});
+assert.equal(timing({ ...advance, amount: 15006 }).near, false);
+assert.equal(timing({ ...advance, amount: 14996 }).gap, -4);
+assert.equal(timing({ ...advance, date: "2026-12-05" }).early, false);
+console.log(
+  "OK pagamento antecipado, limite de centavos e pagamentos anteriores",
 );

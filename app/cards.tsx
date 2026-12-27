@@ -33,6 +33,7 @@ type Props = PeriodProps & {
   month: string;
   modal: string;
   open: (s: string) => void;
+  updateReview: (next: Data) => void;
   pending?: Batch;
   route: Route;
   done: (next: Data, period?: string, again?: boolean) => Promise<void>;
@@ -172,7 +173,7 @@ export function Cards(props: Props) {
                   analysis,
                   links,
                   money,
-                  done: props.done,
+                  updateReview: props.updateReview,
                 }}
               />
             ) : (

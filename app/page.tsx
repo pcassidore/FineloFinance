@@ -949,6 +949,20 @@ export default function Home() {
               mode={mode}
               selectMonth={selectMonth}
               key={"cards-" + data.group}
+              updateReview={(next) => {
+                if (next.user === "demo")
+                  localStorage.setItem(storage, JSON.stringify(next));
+                version.current++;
+                setData((current) =>
+                  current?.user === next.user && current.group === next.group
+                    ? {
+                        ...current,
+                        cardReview: next.cardReview,
+                        cardHistory: next.cardHistory,
+                      }
+                    : current,
+                );
+              }}
               {...{ pending, route, data, money, month, modal, open, done }}
             />
           ) : (
