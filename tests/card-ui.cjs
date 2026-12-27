@@ -112,6 +112,9 @@ const { chromium } = require("playwright"),
       );
       await click("Importar selecionados");
       await p.getByText("Compra estornada", { exact: false }).waitFor();
+      const dueStats = await p.locator(".flowStats b").allTextContents();
+      assert.ok(dueStats[1].includes("33,33") && dueStats[2].includes("33,33"));
+      await click("Mês anterior");
       assert.equal(
         await p.getByText(/Possível pagamento duplicado/).count(),
         2,
@@ -123,8 +126,8 @@ const { chromium } = require("playwright"),
       assert.equal((await snap()).entries.length, 48);
       const totals = await p.locator(".flowStats b").allTextContents();
       assert.ok(totals[0].includes("10,00"));
-      assert.ok(totals[1].includes("33,33"));
-      assert.ok(totals[2].includes("23,33"));
+      assert.ok(totals[1].includes("0,00"));
+      assert.ok(totals[2].includes("0,00"));
       await click("Importar fatura");
       await file(
         "<OFX><BANKACCTFROM><STMTTRN><DTPOSTED>20261008<TRNAMT>-10<FITID>XYZ<MEMO>PIX",

@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,18)
+ assert.equal(files.length,19)
  for(const file of files){
    console.log(file)
    await db.exec('begin;'+readFileSync(dir+file,'utf8')+';commit;')
@@ -226,6 +226,29 @@ try {
  assert.equal(Number(await value(`select count(*) from card_purchases where card_id='${cc}' and line_kind='payment'`)),2)
  assert.equal(await value("select sum(net_expenses) from monthly_activity"),expenseBefore)
  console.log("OK pagamentos repetidos preservados sem alterar despesas")
+ {
+ const payId=await value(`select s.id from installments s join card_purchases p on s.purchase_id=p.id where p.card_id='${cc}' and p.line_kind='payment' limit 1`)
+ const review=(id,action,target)=>`select review_card_line('${g}','${id}','${action}',${target?"'"+target+"'":"null"})`
+ await sql(review(payId,'invoice','2026-11-12'))
+ await denied(review(payId,'invoice','2027-04-12'),/incompatível/)
+ await denied(review(payId,'refund','none'),/incompatível/)
+ await sql(review(payId,'duplicate','valid'))
+ await sql(review(payId,'invoice',null))
+ assert.equal(await value(`select preferences->'cardReview:${g}'->>'invoice:${payId}' from user_preferences`),null)
+ assert.equal(await value(`select preferences->'cardReview:${g}'->>'duplicate:${payId}' from user_preferences`),'valid')
+ const returns=['refund1','refund2'].map(source=>({...paymentLine(source),name:'Estorno de compra',kind:'refund',amount:50,parts:[{amount:50,position:1,due:'2026-11-12'}]}))
+ await sql(`select record_card_items('${g}','${cc}','${JSON.stringify(returns)}')`)
+ const itemKey=source=>value(`select s.id from installments s join card_purchases p on s.purchase_id=p.id where p.card_id='${cc}' and p.statement_key='${source}'`)
+ const purchaseId=await value(`select s.id from installments s join card_purchases p on s.purchase_id=p.id where p.card_id='${cc}' and not p.is_credit and s.amount=0.50 limit 1`)
+ const r1=await itemKey('refund1'),r2=await itemKey('refund2')
+ await sql(review(r1,'refund',purchaseId))
+ await denied(review(r2,'refund',purchaseId),/já utilizado/)
+ await sql(review(r1,'refund',null))
+ await sql(review(r2,'refund',purchaseId))
+ await login(b)
+ await denied(review(payId,'invoice','2026-11-12'),/indisponível/)
+ }
+ console.log("OK revisão por titular, vínculo exclusivo, fatura e reversão")
  await login(b)
  await denied(bill,/no rows/)
  console.log('OK faturas, fechamento, vencimento, parcelas, duplicidade e titular')

@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import {
+  settlement,
+  cardAnalysis,
+  matchPayments,
+} from "../app/reconciliation.ts";
+import { totals } from "../app/periods.ts";
+const line = {
+  card: "a",
+  name: "Loja",
+  date: "2026-11-08",
+  due: "2026-12-12",
+  amount: -20000,
+  id: "buy",
+  kind: "purchase",
+  position: 1,
+  count: 3,
+};
+const pay = {
+  ...line,
+  name: "Recebimento de pagamento",
+  date: "2026-12-08",
+  due: "2027-01-12",
+  id: "pay",
+  amount: 20000,
+  kind: "payment",
+};
+const partial = { ...pay, amount: 10000 };
+const ledger = (rows, rules) => settlement(rows, rules, () => "2026-12-05");
+assert.equal(ledger([pay]).applied.size, 0);
+assert.equal(ledger([line, pay]).applied.get("pay"), line.due);
+assert.equal(ledger([line, pay], { "invoice:pay": "none" }).applied.size, 0);
+assert.equal(ledger([line, { ...pay, date: "2026-12-04" }]).applied.size, 0);
+assert.equal(ledger([line, partial]).applied.size, 0);
+assert.equal(
+  ledger([line, partial], { "invoice:pay": line.due }).bills[0].paid,
+  10000,
+);
+assert.equal(
+  ledger([line, { ...pay, card: "b" }], { "invoice:pay": line.due }).applied
+    .size,
+  0,
+);
+assert.equal(ledger([line, pay, { ...pay, id: "p2" }]).applied.size, 0);
+assert.equal(ledger([line, { ...line, id: "other" }]).duplicates.length, 1);
+const refund = {
+  ...pay,
+  name: "Estorno de compra (teste)",
+  id: "refund",
+  kind: "refund",
+};
+const rows = [line, refund];
+const first = cardAnalysis(rows);
+assert.equal(first.adjustment.get("refund"), 20000);
+const metrics = rows.map((l) => ({
+  date: l.due,
+  amount: first.net.get(l.id),
+  adjustment: first.adjustment.get(l.id),
+  balanceEffect: l.amount,
+}));
+assert.equal(totals(metrics, "2027", true).outflow, -20000);
+const linked = cardAnalysis(rows, { "refund:refund": "buy" });
+assert.equal(linked.net.get("buy"), 0);
+assert.equal(linked.adjustment.size, 0);
+assert.equal(
+  cardAnalysis([line, { ...refund, card: "b" }], { "refund:refund": "buy" })
+    .matches.size,
+  0,
+);
+const bank = {
+  id: "e",
+  date: pay.date,
+  account: "a",
+  amount: -20000,
+  category: "Cartão",
+  name: "Pagamento de fatura",
+};
+const d = {
+  entries: [bank, { ...bank, id: "e2" }],
+  lines: [pay],
+  accounts: [{ id: "a", owner: "u" }],
+  cards: [{ id: "a", name: "Teste", owner: "u" }],
+};
+assert.equal(matchPayments(d).card.size, 0);
+assert.equal(
+  matchPayments({ ...d, cardReview: { "bank:pay": "e2" } }).card.get("pay").id,
+  "e2",
+);
+console.log(
+  "OK fatura anterior, parcial, sem ciclo, estornos entre anos e pagamentos ambíguos",
+);

@@ -3,6 +3,7 @@ export type PeriodProps = { mode: Mode; selectMonth: (month: string) => void };
 export type Metric = {
   date: string;
   amount: number;
+  adjustment?: number;
   payment?: number;
   balanceEffect?: number;
   linked?: number;
@@ -12,7 +13,7 @@ export function totals(rows: Metric[], period: string, card = false) {
   for (const r of rows) {
     if (!r.date.startsWith(period)) continue;
     sum.inflow += card ? r.payment || 0 : Math.max(r.amount, 0);
-    sum.outflow -= Math.min(0, r.amount);
+    sum.outflow -= Math.min(0, r.amount) + (card ? r.adjustment || 0 : 0);
     sum.result += card ? -(r.balanceEffect ?? r.amount) : r.amount;
     sum.linked += r.linked || 0;
   }

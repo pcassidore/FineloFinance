@@ -1,9 +1,11 @@
+import { CardCenter } from "./card-center";
 import type { PeriodProps } from "./periods";
 import {
   kindOf,
   labels,
   classifyCard,
   cardAnalysis,
+  settlement,
   matchPayments,
   resembles,
   importKeys,
@@ -66,8 +68,22 @@ export function Cards(props: Props) {
     visible.some((c) => c.id === l.card),
   );
   const links = matchPayments(data);
-  const analysis = cardAnalysis(rows);
-  const billed = rows
+  const [center, showCenter] = useState(false);
+  const ledger = settlement(
+    rows,
+    data.cardReview,
+    (l) => cycle(byId(l.card)!, l.due.slice(0, 7)).closing,
+  );
+  const analysis = cardAnalysis(rows, data.cardReview);
+  const period = props.mode === "month" ? month : month.slice(0, 4);
+  const pendingPay = ledger.rows.filter(
+    (l) =>
+      kindOf(l) === "payment" &&
+      !ledger.applied.has(l.id) &&
+      l.date.startsWith(period),
+  );
+  const pendingAmount = pendingPay.reduce((n, l) => n + l.amount, 0);
+  const billed = ledger.rows
     .filter((l) => l.due.startsWith(month))
     .sort((a, b) => b.date.localeCompare(a.date));
   const create =
@@ -138,124 +154,188 @@ export function Cards(props: Props) {
                 </select>
               </label>
             </div>
-            {props.mode === "month" && (
-              <div className="accountsGrid">
-                {visible.map((c) => {
-                  const bill = cycle(c, month);
-                  return (
-                    <article key={c.id}>
-                      <header>
-                        <CreditCard />
-                        <strong>
-                          {c.name} · {title(c.owner)}
-                        </strong>
-                      </header>
-                      <h2>
-                        {money(
-                          0 -
-                            billed
-                              .filter((x) => x.card === c.id)
-                              .reduce((s, x) => s + x.amount, 0),
-                        )}
-                      </h2>
-                      <small>
-                        Fechamento {br(bill.closing)} · Vencimento{" "}
-                        {br(bill.due)}
-                      </small>
-                      {c.limit > 0 && (
-                        <small>Limite cadastrado · {money(c.limit)}</small>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
+            <div className="centerTabs">
+              <button aria-pressed={!center} onClick={() => showCenter(false)}>
+                Faturas
+              </button>
+              <button aria-pressed={center} onClick={() => showCenter(true)}>
+                Central de Conciliação
+              </button>
+            </div>
+            {center ? (
+              <CardCenter
+                {...{
+                  data,
+                  rows,
+                  period,
+                  ledger,
+                  analysis,
+                  links,
+                  money,
+                  done: props.done,
+                }}
+              />
+            ) : (
+              <>
+                {pendingAmount > 0 && (
+                  <p className="paymentNote">
+                    {money(pendingAmount)} em pagamentos sem fatura confirmada.{" "}
+                    <button className="link" onClick={() => showCenter(true)}>
+                      Revisar pagamentos
+                    </button>
+                  </p>
+                )}
+                {props.mode === "month" && (
+                  <div className="accountsGrid">
+                    {visible.map((c) => {
+                      const bill = cycle(c, month);
+                      const summary = ledger.bills.find(
+                        (b) => b.card === c.id && b.due.startsWith(month),
+                      );
+                      const original = summary?.original || 0,
+                        credits = summary?.credits || 0,
+                        paid = summary?.paid || 0,
+                        remaining = original - credits - paid;
+                      return (
+                        <article key={c.id}>
+                          <header>
+                            <CreditCard />
+                            <strong>
+                              {c.name} · {title(c.owner)}
+                            </strong>
+                          </header>
+                          <div className="cardFigures">
+                            <span>
+                              Compras originais <b>{money(original)}</b>
+                            </span>
+                            <span>
+                              Estornos e créditos <b>{money(credits)}</b>
+                            </span>
+                            <span>
+                              Pagamentos aplicados <b>{money(paid)}</b>
+                            </span>
+                          </div>
+                          <small>
+                            {remaining < 0
+                              ? "Crédito do ciclo"
+                              : pendingPay.some((p) => p.card === c.id)
+                                ? "Saldo antes de revisar pagamentos"
+                                : "Saldo pendente"}
+                          </small>
+                          <h2>
+                            {summary
+                              ? money(Math.abs(remaining))
+                              : "Sem itens de fatura"}
+                          </h2>
+                          <small>
+                            Fechamento {br(bill.closing)} · Vencimento{" "}
+                            {br(bill.due)}
+                          </small>
+                          {c.limit > 0 && (
+                            <small>Limite cadastrado · {money(c.limit)}</small>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+                <Insights
+                  card
+                  key={props.mode}
+                  mode={props.mode}
+                  selectMonth={props.selectMonth}
+                  rows={ledger.rows.map((l) => ({
+                    ...l,
+                    amount: analysis.net.get(l.id) ?? l.amount,
+                    date: l.due,
+                    payment: kindOf(l) === "payment" ? l.amount : 0,
+                    adjustment: analysis.adjustment.get(l.id),
+                    balanceEffect:
+                      kindOf(l) === "payment" && !ledger.applied.has(l.id)
+                        ? 0
+                        : l.amount,
+                    linked: links.card.has(l.id) ? l.amount : 0,
+                    owner: title(byId(l.card)!.owner),
+                    type: l.count > 1 ? "Crédito parcelado" : "Crédito à vista",
+                  }))}
+                  month={month}
+                  money={money}
+                >
+                  {!billed.length && <p>Sem compras nesta fatura.</p>}
+                  {billed.map((l) => {
+                    const link = links.card.get(l.id);
+                    const kind = kindOf(l);
+                    const original = rows.find(
+                      (x) => x.id === analysis.matches.get(l.id),
+                    );
+                    const Icon = icons[l.category] || CreditCard;
+                    return (
+                      <article className="movement enter" key={l.id}>
+                        <i className="tone0">
+                          <Icon />
+                        </i>
+                        <div>
+                          <strong>{l.name}</strong>
+                          {kind === "payment" && (
+                            <small>
+                              {link
+                                ? "Conciliado com " +
+                                  data.accounts.find(
+                                    (a) => a.id === link.account,
+                                  )?.name +
+                                  " · " +
+                                  br(link.date)
+                                : "Sem correspondência única na conta"}
+                            </small>
+                          )}
+                          <small>
+                            {br(l.date)} · {byId(l.card)?.name}{" "}
+                            {kind === "purchase" && " · " + l.category}
+                          </small>
+                          <small>
+                            {kind !== "purchase"
+                              ? labels[kind]
+                              : l.count > 1
+                                ? "Parcela " + l.position + "/" + l.count
+                                : "À vista"}{" "}
+                            {kind === "payment" && !ledger.applied.has(l.id)
+                              ? "· Aguardando vínculo"
+                              : "· Vence em " + br(l.due)}
+                          </small>
+                          {analysis.repeated.has(l.id) && (
+                            <small className="duplicateWarning">
+                              <strong>
+                                Possível pagamento duplicado · confira com o
+                                banco
+                              </strong>
+                            </small>
+                          )}
+                          {kind === "refund" && (
+                            <small>
+                              {original
+                                ? "Abate " +
+                                  original.name +
+                                  " · fatura de " +
+                                  br(original.due)
+                                : "Crédito aplicado à fatura · compra não localizada"}
+                            </small>
+                          )}
+                          {kind === "purchase" &&
+                            analysis.net.get(l.id) === 0 && (
+                              <small className="positive">
+                                Compra estornada · fora dos gastos
+                              </small>
+                            )}
+                        </div>
+                        <b className={l.amount > 0 ? "positive" : ""}>
+                          {money(l.amount)}
+                        </b>
+                      </article>
+                    );
+                  })}
+                </Insights>
+              </>
             )}
-            <Insights
-              card
-              key={props.mode}
-              mode={props.mode}
-              selectMonth={props.selectMonth}
-              rows={rows.map((l) => ({
-                ...l,
-                amount: analysis.net.get(l.id) ?? l.amount,
-                date: l.due,
-                payment: kindOf(l) === "payment" ? l.amount : 0,
-                balanceEffect: l.amount,
-                linked: links.card.has(l.id) ? l.amount : 0,
-                owner: title(byId(l.card)!.owner),
-                type: l.count > 1 ? "Crédito parcelado" : "Crédito à vista",
-              }))}
-              month={month}
-              money={money}
-            >
-              {!billed.length && <p>Sem compras nesta fatura.</p>}
-              {billed.map((l) => {
-                const link = links.card.get(l.id);
-                const kind = kindOf(l);
-                const original = rows.find(
-                  (x) => x.id === analysis.matches.get(l.id),
-                );
-                const Icon = icons[l.category] || CreditCard;
-                return (
-                  <article className="movement enter" key={l.id}>
-                    <i className="tone0">
-                      <Icon />
-                    </i>
-                    <div>
-                      <strong>{l.name}</strong>
-                      {kind === "payment" && (
-                        <small>
-                          {link
-                            ? "Conciliado com " +
-                              data.accounts.find((a) => a.id === link.account)
-                                ?.name +
-                              " · " +
-                              br(link.date)
-                            : "Sem correspondência única na conta"}
-                        </small>
-                      )}
-                      <small>
-                        {br(l.date)} · {byId(l.card)?.name}{" "}
-                        {kind === "purchase" && " · " + l.category}
-                      </small>
-                      <small>
-                        {kind !== "purchase"
-                          ? labels[kind]
-                          : l.count > 1
-                            ? "Parcela " + l.position + "/" + l.count
-                            : "À vista"}{" "}
-                        · Vence em {br(l.due)}
-                      </small>
-                      {analysis.repeated.has(l.id) && (
-                        <small className="duplicateWarning">
-                          <strong>
-                            Possível pagamento duplicado · confira com o banco
-                          </strong>
-                        </small>
-                      )}
-                      {kind === "refund" && (
-                        <small>
-                          {original
-                            ? "Abate " +
-                              original.name +
-                              " · fatura de " +
-                              br(original.due)
-                            : "Crédito aplicado à fatura · compra não localizada"}
-                        </small>
-                      )}
-                      {kind === "purchase" && analysis.net.get(l.id) === 0 && (
-                        <small className="positive">
-                          Compra estornada · fora dos gastos
-                        </small>
-                      )}
-                    </div>
-                    <b className={l.amount > 0 ? "positive" : ""}>
-                      {money(l.amount)}
-                    </b>
-                  </article>
-                );
-              })}
-            </Insights>
           </>
         )}
       </section>
@@ -266,6 +346,7 @@ export function Cards(props: Props) {
           create={!!create}
           selected={selected}
           pick={(v) => {
+            showCenter(false);
             pick(v);
             person("");
           }}
@@ -327,9 +408,10 @@ function CardForm({
             kind === "purchase"
               ? installment(r.name)
               : { position: 1, count: 1 };
-          const bill = fixed
-            ? cycle(card, fixed)
-            : invoice(card, r.date, position);
+          const bill =
+            fixed && kind !== "payment"
+              ? cycle(card, fixed)
+              : invoice(card, r.date, position);
           const value = (kind === "purchase" ? -1 : 1) * Math.abs(r.amount);
           const category =
             kind === "purchase"
@@ -480,7 +562,8 @@ function CardForm({
       );
       next.lines = [...(data.lines || []), ...lines];
       pick(chosen);
-      await done(next, lines[0].due.slice(0, 7));
+      const first = lines.find((l) => kindOf(l) !== "payment");
+      await done(next, (first?.due || lines[0].date).slice(0, 7));
     } catch (e) {
       warn(
         (e as { code?: string }).code === "23505"
@@ -631,7 +714,8 @@ function CardForm({
                 <small>
                   Deixe em branco para calcular pela data de compra e pelo
                   número da parcela. Se o banco usa a data de lançamento,
-                  escolha o mês do vencimento.
+                  escolha o mês do vencimento. Pagamentos são conciliados
+                  separadamente.
                 </small>
                 <div className="reviewList">
                   {preview.map((r, i) => (
@@ -653,8 +737,14 @@ function CardForm({
                         <span>
                           {r.name} · {money(r.amount)}
                           <small>
-                            {br(r.date)} · {r.position}/{r.count} · vence{" "}
-                            {br(r.bill.due)}
+                            {br(r.date)} ·{" "}
+                            {r.kind === "payment"
+                              ? "Vínculo na Central de Conciliação"
+                              : r.position +
+                                "/" +
+                                r.count +
+                                " · vence " +
+                                br(r.bill.due)}
                           </small>
                           {r.reason && (
                             <small

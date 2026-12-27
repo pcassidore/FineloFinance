@@ -563,10 +563,14 @@ export default function Home() {
       linked: links.bank.has(e.id) ? -e.amount : 0,
     }));
   const { inflow: incoming, outflow: outgoing, linked } = totals(cash, period);
-  const cards = cardAnalysis(data.lines || []);
+  const cards = cardAnalysis(data.lines || [], data.cardReview);
   const purchases = (data.lines || [])
     .filter((l) => l.due.startsWith(period))
-    .reduce((n, l) => n - (cards.net.get(l.id) || 0), 0);
+    .reduce(
+      (n, l) =>
+        n - (cards.net.get(l.id) || 0) - (cards.adjustment.get(l.id) || 0),
+      0,
+    );
   const bills = cash
     .filter((e) => e.date.startsWith(period) && isBillDebit(e))
     .reduce((n, e) => n - e.amount, 0);
@@ -857,7 +861,7 @@ export default function Home() {
                   );
                 })}
               </div>
-              {(bills > 0 || purchases > 0) && (
+              {(bills > 0 || purchases !== 0) && (
                 <section className="panel">
                   <header>
                     <h2>Consumo sem dupla contagem</h2>
@@ -871,6 +875,14 @@ export default function Home() {
                     Pagamentos de fatura nas saídas da conta · {money(bills)} ·
                     Conciliados com cartões · {money(linked)}. Pagamentos não
                     são receita nem nova compra.
+                    {bills > linked && (
+                      <>
+                        {" "}
+                        Há {money(bills - linked)} sem correspondência no
+                        cartão. Se faltam faturas, o consumo pode estar
+                        incompleto.
+                      </>
+                    )}
                   </small>
                 </section>
               )}

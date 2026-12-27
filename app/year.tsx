@@ -99,7 +99,7 @@ export function YearTable({
       </div>
       <p>
         {card
-          ? "Por mês de vencimento. As compras líquidas descontam estornos na compra original. A fatura considera os créditos e pagamentos lançados em cada ciclo."
+          ? "Pagamentos sem vínculo aparecem no mês do registro e não reduzem o saldo. Estornos sem vínculo reduzem o consumo no mês do crédito."
           : "Os valores incluem apenas lançamentos realizados. O resultado é a diferença entre entradas e saídas, sem somar saldos acumulados."}
       </p>
     </section>

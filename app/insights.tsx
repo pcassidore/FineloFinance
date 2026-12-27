@@ -235,7 +235,7 @@ export function Insights({
           })}
           <p>
             {card
-              ? "Os gastos descontam os estornos da compra original. O saldo da fatura considera os pagamentos e créditos no mês em que foram lançados."
+              ? "Estornos vinculados reduzem a compra original. Os demais reduzem o consumo no ciclo do crédito. Apenas pagamentos aplicados reduzem o saldo da fatura."
               : "Salário continua nos totais da conta, mas fica fora do ranking de gastos. Os estornos reduzem a despesa original e não contam como renda."}
           </p>
         </section>

@@ -70,7 +70,10 @@ function reconcile(rows: Row[]) {
   for (const r of refunds) {
     if (r.role !== "candidate") net.set(r.id, 0);
     let purchase: Row | undefined;
-    if (r.link) purchase = charges.find((p) => p.id === r.link);
+    if (r.link)
+      purchase = charges.find(
+        (p) => p.id === r.link && (!r.due || net.get(p.id) === -r.amount),
+      );
     else {
       const name = merchant(r.name);
       const candidates = charges.filter(
@@ -141,11 +144,29 @@ export function bankAnalysis(entries: Entry[]) {
       })),
   );
 }
-export function cardAnalysis(lines: Line[]) {
+export type Reviews = Record<string, string>;
+export function refundCandidate(refund: Line, p: Line) {
+  return (
+    kindOf(refund) === "refund" &&
+    kindOf(p) === "purchase" &&
+    p.card === refund.card &&
+    p.amount === -refund.amount &&
+    p.date <= refund.date &&
+    p.due <= refund.due
+  );
+}
+export function cardAnalysis(lines: Line[], rules: Reviews = {}) {
   const result = reconcile(
     lines.map((l) => ({
       ...l,
       scope: l.card,
+      link: rules["refund:" + l.id]
+        ? lines.some(
+            (p) => p.id === rules["refund:" + l.id] && refundCandidate(l, p),
+          )
+          ? rules["refund:" + l.id]
+          : "none"
+        : undefined,
       role:
         kindOf(l) === "purchase"
           ? "charge"
@@ -154,15 +175,19 @@ export function cardAnalysis(lines: Line[]) {
             : "other",
     })),
   );
+  const adjustment = new Map<string, number>();
   const payments = new Map<string, string[]>();
   for (const l of lines) {
     if (l.amount > 0) result.net.set(l.id, 0);
+    if (kindOf(l) === "refund" && !result.matches.has(l.id))
+      adjustment.set(l.id, l.amount);
     if (kindOf(l) !== "payment") continue;
     const key = [l.card, l.date, l.amount, normalize(l.name)].join(":");
     payments.set(key, [...(payments.get(key) || []), l.id]);
   }
   return {
     ...result,
+    adjustment,
     repeated: new Set(
       [...payments.values()].filter((ids) => ids.length > 1).flat(),
     ),
@@ -223,7 +248,7 @@ export function isBillDebit(e: Entry) {
 type Candidate = { entry: Entry; line: Line; distance: number };
 // Match whole ledgers before applying month, account or card filters.
 export function matchPayments(
-  data: Pick<Data, "entries" | "accounts" | "cards" | "lines">,
+  data: Pick<Data, "entries" | "accounts" | "cards" | "lines" | "cardReview">,
 ) {
   const entries = data.entries.filter(isBillDebit);
   const lines = (data.lines || []).filter(
@@ -255,10 +280,20 @@ export function matchPayments(
       if (distance <= 35) candidates.push({ entry: e, line: l, distance });
     }
   }
-  // Only mutually unique closest matches. Never reuse a repeated credit.
+  const rules = data.cardReview || {};
   for (const c of candidates) {
+    if (rules["bank:" + c.line.id] === c.entry.id && !bank.has(c.entry.id)) {
+      bank.set(c.entry.id, c.line);
+      card.set(c.line.id, c.entry);
+    }
+  }
+  const free = candidates.filter(
+    (c) => !bank.has(c.entry.id) && !rules["bank:" + c.line.id],
+  );
+  // Only mutually unique closest matches. Never reuse a repeated credit.
+  for (const c of free) {
     if (
-      candidates.some(
+      free.some(
         (x) =>
           x !== c &&
           x.distance <= c.distance &&
@@ -269,5 +304,94 @@ export function matchPayments(
     bank.set(c.entry.id, c.line);
     card.set(c.line.id, c.entry);
   }
-  return { bank, card };
+  return { bank, card, candidates };
+}
+export function settlement(
+  lines: Line[],
+  rules: Reviews = {},
+  closing?: (l: Line) => string,
+) {
+  const bills = new Map<
+    string,
+    {
+      card: string;
+      due: string;
+      original: number;
+      credits: number;
+      paid: number;
+      closing: string;
+      firstPurchase: string;
+    }
+  >();
+  const key = (card: string, due: string) => card + ":" + due;
+  const payments = lines.filter((l) => kindOf(l) === "payment");
+  for (const l of lines) {
+    if (kindOf(l) === "payment") continue;
+    const k = key(l.card, l.due);
+    const bill = bills.get(k) || {
+      card: l.card,
+      due: l.due,
+      original: 0,
+      credits: 0,
+      paid: 0,
+      firstPurchase: "",
+      closing: closing?.(l) || l.due,
+    };
+    if (l.amount < 0) {
+      bill.original -= l.amount;
+      if (!bill.firstPurchase || bill.firstPurchase > l.date)
+        bill.firstPurchase = l.date;
+    } else bill.credits += l.amount;
+    bills.set(k, bill);
+  }
+  const applied = new Map<string, string>();
+  function assign(l: Line, b: NonNullable<ReturnType<typeof bills.get>>) {
+    b.paid += l.amount;
+    applied.set(l.id, b.due);
+  }
+  for (const l of payments) {
+    const b = bills.get(key(l.card, rules["invoice:" + l.id]));
+    if (b?.original && b.firstPurchase <= l.date) assign(l, b);
+  }
+  // Only a unique full payment close to the due date of a closed cycle is automatic.
+  const options = payments
+    .filter((l) => !rules["invoice:" + l.id])
+    .flatMap((l) =>
+      [...bills.values()]
+        .filter(
+          (b) =>
+            b.card === l.card &&
+            b.original - b.credits - b.paid === l.amount &&
+            b.firstPurchase <= l.date &&
+            l.date >= b.closing &&
+            Date.parse(l.date) - Date.parse(b.due) <= 35 * 86400000,
+        )
+        .map((b) => ({ l, b })),
+    );
+  for (const x of options)
+    if (!options.some((y) => x !== y && (x.b === y.b || x.l === y.l)))
+      assign(x.l, x.b);
+  const rows = lines.map((l) =>
+    kindOf(l) === "payment" ? { ...l, due: applied.get(l.id) || l.date } : l,
+  );
+  const groups = new Map<string, Line[]>();
+  for (const l of lines) {
+    if (!normalize(l.name)) continue;
+    const k = JSON.stringify([
+      l.card,
+      l.date,
+      l.amount,
+      kindOf(l),
+      normalize(l.name),
+      l.position,
+      l.count,
+    ]);
+    const group = groups.get(k) || [];
+    group.push(l);
+    groups.set(k, group);
+  }
+  const duplicates = [...groups.values()]
+    .filter((g) => g.length > 1)
+    .map((g) => g.sort((a, b) => a.id.localeCompare(b.id)));
+  return { rows, bills: [...bills.values()], applied, duplicates };
 }
