@@ -427,3 +427,32 @@ export function paymentTiming(
     near: atDate > 0 && Math.abs(gap) <= 5,
   };
 }
+export function coverage(
+  data: Data,
+  visible: NonNullable<Data["cards"]>,
+  ledger: ReturnType<typeof settlement>,
+  links: ReturnType<typeof matchPayments>,
+) {
+  const missing = new Map<string, { bank: number; payment: number }>();
+  function record(date: string, key: "bank" | "payment", amount: number) {
+    const month = date.slice(0, 7);
+    const row = missing.get(month) ?? { bank: 0, payment: 0 };
+    row[key] += amount;
+    missing.set(month, row);
+  }
+  for (const entry of data.entries) {
+    if (!isBillDebit(entry) || links.bank.has(entry.id)) continue;
+    const owner = data.accounts.find((a) => a.id === entry.account)?.owner;
+    if (visible.some((c) => c.owner === owner))
+      record(entry.date, "bank", -entry.amount);
+  }
+  for (const line of ledger.rows) {
+    if (
+      kindOf(line) === "payment" &&
+      !ledger.applied.has(line.id) &&
+      visible.some((c) => c.id === line.card)
+    )
+      record(line.date, "payment", line.amount);
+  }
+  return [...missing].sort(([a], [b]) => b.localeCompare(a));
+}

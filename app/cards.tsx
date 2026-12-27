@@ -1,3 +1,4 @@
+import { Planning } from "./planning";
 import { CardCenter } from "./card-center";
 import type { PeriodProps } from "./periods";
 import {
@@ -70,7 +71,7 @@ export function Cards(props: Props) {
     visible.some((c) => c.id === l.card),
   );
   const links = matchPayments(data);
-  const [center, showCenter] = useState(false);
+  const [center, showCenter] = useState<boolean | "plan">(false);
   const ledger = settlement(
     rows,
     data.cardReview,
@@ -160,11 +161,38 @@ export function Cards(props: Props) {
               <button aria-pressed={!center} onClick={() => showCenter(false)}>
                 Faturas
               </button>
-              <button aria-pressed={center} onClick={() => showCenter(true)}>
+              <button
+                aria-pressed={center === "plan"}
+                onClick={() => showCenter("plan")}
+              >
+                Limites e projeções
+              </button>
+              <button
+                aria-pressed={center === true}
+                onClick={() => showCenter(true)}
+              >
                 Central de Conciliação
               </button>
             </div>
-            {center ? (
+            {center === "plan" ? (
+              <Planning
+                {...{
+                  data,
+                  visible,
+                  ledger,
+                  links,
+                  money,
+                  title,
+                  analysis,
+                  done: props.done,
+                }}
+                review={() => showCenter(true)}
+                visit={(m) => {
+                  props.selectMonth(m);
+                  showCenter(false);
+                }}
+              />
+            ) : center ? (
               <CardCenter
                 {...{
                   data,
@@ -239,6 +267,12 @@ export function Cards(props: Props) {
                               ? "próxima fatura"
                               : "fatura atual"}
                           </small>
+                          <button
+                            className="link"
+                            onClick={() => showCenter("plan")}
+                          >
+                            Ver limite e projeções
+                          </button>
                           {c.limit > 0 && (
                             <small>Limite cadastrado · {money(c.limit)}</small>
                           )}

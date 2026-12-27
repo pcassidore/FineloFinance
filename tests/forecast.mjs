@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { forecast } from "../app/cycle.ts";
+import {
+  coverage,
+  cardAnalysis,
+  settlement,
+  matchPayments,
+} from "../app/reconciliation.ts";
+const card = { name: "Teste", id: "a", owner: "u", due: 12, limit: 50000 };
+const first = {
+  id: "one",
+  card: "a",
+  name: "Loja 1/3",
+  date: "2026-12-08",
+  due: "2027-01-12",
+  position: 1,
+  count: 3,
+  amount: -10000,
+};
+const second = {
+  ...first,
+  id: "two",
+  name: "Loja 2/3",
+  due: "2027-02-12",
+  position: 2,
+  amount: -10001,
+};
+const third = {
+  ...first,
+  id: "three",
+  name: "Loja 3/3",
+  due: "2027-03-12",
+  position: 3,
+};
+function project(lines, rules = {}, today = "2026-12-27") {
+  return forecast(
+    card,
+    settlement(lines, rules),
+    cardAnalysis(lines, rules).net,
+    today,
+  );
+}
+const plan = project([first, second]);
+assert.equal(plan.available, 19998);
+assert.equal(plan.future, 30002);
+assert.equal(plan.schedule[2].extra, 10001);
+assert.equal(plan.schedule.length, 12);
+assert.equal(project([first, second, third]).estimated, 0);
+assert.deepEqual(project([first, third]).gaps, ["2027-02"]);
+assert.equal(project([first, { ...first, id: "dup" }, second]).used, 60002);
+assert.equal(project([first, { ...second, card: "b" }]).used, 30000);
+const refund = { ...first, id: "r", kind: "refund", amount: 10000 };
+assert.equal(project([first, refund]).used, 0);
+const pay = { ...refund, kind: "payment", id: "p", amount: 9000 };
+assert.equal(project([first, pay], { "invoice:p": first.due }).used, 21000);
+assert.equal(project([first, pay]).used, 30000);
+assert.equal(project([first], {}, "2027-02-12").overdue, 10000);
+assert.deepEqual(project([first], {}, "2027-03-01").gaps, ["2027-02"]);
+const bank = {
+  id: "e",
+  name: "Pagamento de fatura",
+  amount: -9000,
+  date: pay.date,
+  account: "acct",
+};
+const data = {
+  entries: [bank],
+  accounts: [{ id: "acct", owner: "u" }],
+  cards: [card],
+  lines: [first, pay],
+};
+const links = matchPayments(data);
+assert.deepEqual(coverage(data, [card], settlement(data.lines), links), [
+  ["2026-12", { bank: 0, payment: 9000 }],
+]);
+assert.deepEqual(
+  coverage(
+    data,
+    [card],
+    settlement(data.lines, { "invoice:p": first.due }),
+    links,
+  ),
+  [],
+);
+assert.deepEqual(
+  coverage(data, [card], settlement([]), matchPayments({ ...data, lines: [] })),
+  [["2026-12", { bank: 9000, payment: 0 }]],
+);
+assert.deepEqual(coverage(data, [], settlement(data.lines), links), []);
+console.log(
+  "OK limites, estimativas, pagamentos, estornos, histórico e isolamento por cartão",
+);

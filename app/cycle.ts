@@ -87,3 +87,139 @@ export function installment(name: string) {
     return { position: 1, count: 1 };
   return { position: +found[1], count: +found[2] };
 }
+
+type InvoiceLedger = ReturnType<typeof import("./reconciliation").settlement>;
+export function forecast(
+  card: Card,
+  ledger: InvoiceLedger,
+  net: Map<string, number>,
+  today: string,
+) {
+  const months = new Map<
+    string,
+    {
+      due: string;
+      registered: boolean;
+      posted: number;
+      paid: number;
+      parts: number;
+      estimates: {
+        name: string;
+        position: number;
+        count: number;
+        amount: number;
+      }[];
+    }
+  >();
+  function get(m: string) {
+    let row = months.get(m);
+    if (!row) {
+      row = {
+        due: cycle(card, m).due,
+        registered: false,
+        posted: 0,
+        paid: 0,
+        parts: 0,
+        estimates: [],
+      };
+      months.set(m, row);
+    }
+    return row;
+  }
+  for (const b of ledger.bills) {
+    if (b.card !== card.id) continue;
+    const row = get(b.due.slice(0, 7));
+    row.registered = true;
+    row.posted += b.original - b.credits;
+    row.paid += b.paid;
+  }
+  // Same merchant can have multiple identical plans. Keep one track per occurrence.
+  const groups = new Map<string, Line[][]>();
+  const gaps = new Set<string>();
+  const rows = ledger.rows.filter(
+    (l) => l.card === card.id && l.amount < 0 && l.count > 1,
+  );
+  for (const line of rows.sort(
+    (a, b) => a.position - b.position || a.amount - b.amount,
+  )) {
+    const m = line.due.slice(0, 7);
+    get(m).parts -= net.get(line.id) ?? line.amount;
+    const merchant = line.name
+      .normalize("NFD")
+      .toLowerCase()
+      .replace(
+        /(?:parc(?:ela)?\.?\s*|\s|^)\d{1,3}\s*(?:\/|de)\s*\d{1,3}(?=\s|$)/g,
+        " ",
+      )
+      .replace(/[^a-z0-9]/g, "");
+    const key = JSON.stringify([
+      merchant,
+      line.count,
+      offset(m, 1 - line.position),
+    ]);
+    const tracks = groups.get(key) ?? [];
+    const choices = tracks.filter(
+      (t) => t[t.length - 1].position < line.position,
+    );
+    const track = choices.sort(
+      (a, b) =>
+        Math.abs(a[a.length - 1].amount - line.amount) -
+        Math.abs(b[b.length - 1].amount - line.amount),
+    )[0];
+    if (track) track.push(line);
+    else tracks.push([line]);
+    groups.set(key, tracks);
+  }
+  for (const tracks of groups.values())
+    for (const track of tracks) {
+      const last = track[track.length - 1];
+      const start = offset(last.due.slice(0, 7), 1 - last.position);
+      for (let i = 1; i < last.position; i++)
+        if (!track.some((l) => l.position === i))
+          gaps.add(offset(start, i - 1));
+      if (net.get(last.id) === 0) continue;
+      for (let i = last.position + 1; i <= last.count; i++) {
+        const m = offset(start, i - 1);
+        if (cycle(card, m).due < today) {
+          gaps.add(m);
+          continue;
+        }
+        get(m).estimates.push({
+          name: last.name,
+          position: i,
+          count: last.count,
+          amount: -last.amount,
+        });
+      }
+    }
+  const current = today.slice(0, 7);
+  const first = cycle(card, current).due < today ? offset(current, 1) : current;
+  const last = [offset(first, 11), ...months.keys()].sort().pop()!;
+  for (let m = first; m <= last; m = offset(m, 1)) get(m);
+  let used = 0,
+    future = 0,
+    overdue = 0,
+    estimated = 0;
+  const schedule = [...months.values()]
+    .sort((a, b) => a.due.localeCompare(b.due))
+    .map((row) => {
+      const extra = row.estimates.reduce((n, x) => n + x.amount, 0);
+      const balance = row.posted - row.paid + extra;
+      const pending = Math.max(0, balance);
+      used += pending;
+      estimated += extra;
+      if (row.due < today) overdue += pending;
+      else future += Math.min(pending, row.parts + extra);
+      return { ...row, extra, balance, pending };
+    })
+    .filter((r) => r.due >= today);
+  return {
+    used,
+    available: card.limit - used,
+    future,
+    estimated,
+    overdue,
+    schedule,
+    gaps: [...gaps].sort(),
+  };
+}

@@ -1,0 +1,103 @@
+.projection form,
+.forecastKey,
+.forecastKey span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.projection form {
+  align-items: end;
+}
+.projection form label,
+.projection form input,
+.projection select {
+  max-width: 100%;
+  min-width: 0;
+}
+.projection header label {
+  flex-wrap: wrap;
+}
+.limitStats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.limitStats > div {
+  border-radius: 16px;
+  padding: 10px 16px;
+  background: color-mix(in srgb, var(--green) 8%, transparent);
+}
+.limitStats strong {
+  font-size: clamp(18px, 2vw, 24px);
+  font-variant-numeric: tabular-nums;
+}
+.limitTrack {
+  background: var(--line);
+  height: 9px;
+  display: flex;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.projection article > .limitTrack {
+  margin: 12px 0 24px;
+}
+.limitTrack i,
+.forecastKey span:before {
+  background: var(--green);
+}
+.forecastKey span:before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.limitTrack i + i,
+.forecastKey span + span:before {
+  background: #9383ed;
+}
+.forecastKey {
+  font-size: 12px;
+  gap: 20px;
+  margin: 14px 0;
+}
+.projection details {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.projection summary {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr minmax(125px, auto) auto;
+  gap: 14px;
+  cursor: pointer;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.projection summary b {
+  text-align: right;
+}
+.projection summary:after {
+  content: "+";
+  font-size: 18px;
+}
+.projection details[open] summary:after {
+  content: "−";
+}
+@media (max-width: 640px) {
+  .projection summary {
+    grid-template-columns: 1fr 1fr auto;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .projection summary b {
+    font-size: 12px;
+  }
+  .projection summary .limitTrack {
+    grid-area: 2/1/3/-1;
+  }
+  .projection form button {
+    max-width: 100%;
+  }
+}

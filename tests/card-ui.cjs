@@ -82,6 +82,18 @@ const { chromium } = require("playwright"),
       await click("Salvar compra");
       await p.getByText("Compra teste", { exact: true }).waitFor();
       assert.equal((await snap()).lines.length, 4);
+      await click("Limites e projeções");
+      await click("Informar limite");
+      await p.getByLabel("Limite total (R$)").fill("1.500,00");
+      await check();
+      await click("Salvar limite");
+      await p.getByText("Editar limite").waitFor();
+      assert.equal((await snap()).cards[0].limit, 150000);
+      await p.getByLabel("Horizonte").selectOption("12");
+      assert.equal(await p.locator(".projection summary").count(), 12);
+      await p.locator(".projection summary").first().click();
+      await check();
+      await click("Faturas");
       await check();
       await p.locator(".summaryLink").click();
       await p.getByText("Maior gasto individual", { exact: false }).waitFor();
