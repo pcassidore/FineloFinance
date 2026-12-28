@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,21)
+ assert.equal(files.length,22)
  for(const file of files){
    if(file==='021_closing_boundary.sql'){
      await db.exec('begin')
@@ -232,6 +232,18 @@ try {
  assert.equal(Number(await value('select sum(net_expenses) from monthly_activity')),800)
  await login(a)
  const cc=await add('credit_cards','name,holder,base_limit,closing_day,due_day,automatic_closing',"'Teste','A',1000,5,12,true")
+ const nuPay=(values)=>`select save_nupay_preferences('${g}','${cc}','${JSON.stringify(values)}')`
+ assert.deepEqual(await value(nuPay({ifood:'additional'})),{ifood:'additional'})
+ assert.deepEqual(await value(nuPay({uber:'principal'})),{ifood:'additional',uber:'principal'})
+ await denied(nuPay({ifood:null}),/Preferência inválida/)
+ await denied(nuPay({x:'principal'}),/Preferência inválida/)
+ await denied(nuPay({uber:'invalid'}),/Preferência inválida/)
+ await login(b)
+ await denied(nuPay({uber:'additional'}),/Preferência inválida/)
+ await login(a)
+ assert.deepEqual(await value(`select preferences->'nuPayMerchants:${cc}' from user_preferences where user_id=auth.uid()`),{ifood:'additional',uber:'principal'})
+ assert.equal(await value("select preferences->>'pronouns' from user_preferences where user_id=auth.uid()"),'ela/dela')
+ console.log("OK NuPay por titular e cartão, leitura após login, atualização parcial e preservação do perfil")
  const bill=`select record_card_items('${g}','${cc}','[{"name":"Teste","date":"2026-10-08","amount":101,"parts":[{"position":1,"amount":50,"due":"2026-11-12"},{"position":2,"amount":51,"due":"2026-12-12"}]}]')`
  assert.equal(await value(bill),1)
  assert.equal(await value(`select min(closing_date)::text from card_invoices where card_id='${cc}'`),'2026-11-05')

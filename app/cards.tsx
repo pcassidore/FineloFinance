@@ -36,6 +36,7 @@ type Props = PeriodProps & {
   month: string;
   modal: string;
   open: (s: string) => void;
+  onNuPay: (card: Card) => void;
   updateReview: (next: Data) => void;
   pending?: Batch;
   route: Route;
@@ -59,30 +60,62 @@ export function Cards(props: Props) {
   const { data, month, modal, open, pending, money } = props;
   const keyFor = (id: string) =>
     "finelo:nupay:" + data.user + ":" + data.group + ":" + id;
-  const [choices, setChoices] = useState<
-    Record<string, Card["nuPayMerchants"]>
-  >({});
-  const [temporary, setTemporary] = useState(false);
-  const cards = (data.cards || []).map((c) => {
-    let nuPayMerchants = choices[c.id];
-    if (!nuPayMerchants)
-      try {
-        nuPayMerchants = JSON.parse(localStorage.getItem(keyFor(c.id)) || "{}");
-      } catch {
-        nuPayMerchants = {};
-      }
-    return { ...c, nuPayMerchants };
-  });
-  function changeSource(c: Card, merchant: string, useExtra: boolean) {
-    const next: Card["nuPayMerchants"] = {
-      ...c.nuPayMerchants,
-      [merchant]: useExtra ? "additional" : "principal",
-    };
-    setChoices({ ...choices, [c.id]: next });
+  const [savingShop, setSavingShop] = useState("");
+  const [shopError, setShopError] = useState("");
+  const cards = (data.cards || []).map((c): Card => {
+    if (c.nuPayMerchants || c.owner !== data.user) return c;
     try {
-      localStorage.setItem(keyFor(c.id), JSON.stringify(next));
+      const legacy = JSON.parse(localStorage.getItem(keyFor(c.id)) || "{}");
+      const choices: NonNullable<Card["nuPayMerchants"]> = {};
+      for (const k of ["ifood", "uber"])
+        if (["additional", "principal"].includes(legacy?.[k]))
+          choices[k] = legacy[k];
+      return { ...c, nuPayMerchants: choices };
     } catch {
-      setTemporary(true);
+      return c;
+    }
+  });
+  async function changeSource(c: Card, merchant?: string, useExtra?: boolean) {
+    if (savingShop || c.owner !== data.user) return;
+    const next: NonNullable<Card["nuPayMerchants"]> = {
+      ifood: "additional",
+      uber: "principal",
+      ...c.nuPayMerchants,
+    };
+    if (merchant) next[merchant] = useExtra ? "additional" : "principal";
+    setSavingShop(c.id);
+    setShopError("");
+    try {
+      if (data.user === "demo") {
+        localStorage.setItem(keyFor(c.id), JSON.stringify(next));
+        props.onNuPay({ ...c, nuPayMerchants: next });
+        return;
+      }
+      const stored = data.cards?.find((x) => x.id === c.id)?.nuPayMerchants;
+      const patch = merchant && stored ? { [merchant]: next[merchant] } : next;
+      const result = await client!.rpc("save_nupay_preferences", {
+        g: data.group,
+        card: c.id,
+        choices: patch,
+      });
+      if (result.error) throw result.error;
+      const read = await client!
+        .from("user_preferences")
+        .select("preferences")
+        .eq("user_id", data.user)
+        .single();
+      const actual = read.data?.preferences?.["nuPayMerchants:" + c.id];
+      if (
+        read.error ||
+        !actual ||
+        Object.keys(patch).some((k) => actual[k] !== patch[k])
+      )
+        throw Error();
+      props.onNuPay({ ...c, nuPayMerchants: actual });
+    } catch {
+      setShopError(c.id);
+    } finally {
+      setSavingShop("");
     }
   }
   const [selected, pick] = useState(""),
@@ -205,7 +238,8 @@ export function Cards(props: Props) {
             {center === "plan" ? (
               <Planning
                 changeSource={changeSource}
-                temporary={temporary}
+                savingShop={savingShop}
+                shopError={shopError}
                 {...{
                   data,
                   visible,

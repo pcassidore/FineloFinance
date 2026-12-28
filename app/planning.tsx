@@ -11,8 +11,9 @@ import { parseMoney } from "./statement";
 import "./planning.css";
 
 type Props = {
-  changeSource: (card: Card, merchant: string, useExtra: boolean) => void;
-  temporary: boolean;
+  changeSource: (card: Card, merchant?: string, useExtra?: boolean) => void;
+  savingShop: string;
+  shopError: string;
   data: Data;
   visible: Card[];
   ledger: ReturnType<typeof settlement>;
@@ -113,7 +114,8 @@ function LimitForm({
 
 export function Planning({
   changeSource,
-  temporary,
+  savingShop,
+  shopError,
   data,
   visible,
   ledger,
@@ -239,6 +241,7 @@ export function Planning({
                   >
                     <input
                       type="checkbox"
+                      disabled={!!savingShop || card.owner !== data.user}
                       checked={limitSource(card, shop + " - NuPay") === "nupay"}
                       onChange={(e) =>
                         changeSource(card, shop.toLowerCase(), e.target.checked)
@@ -247,11 +250,38 @@ export function Planning({
                     {shop} · limite adicional
                   </label>
                 ))}
-                <small>
-                  {temporary
-                    ? "Armazenamento indisponível. A mudança vale só nesta sessão."
-                    : "Preferência deste cartão neste navegador."}
-                </small>
+                {card.owner !== data.user ? (
+                  <small>
+                    Somente o titular pode alterar estas preferências pessoais.
+                  </small>
+                ) : (
+                  <>
+                    {shopError === card.id && (
+                      <p role="alert">
+                        Não foi possível confirmar a gravação. Recarregue e
+                        confira a preferência.
+                      </p>
+                    )}
+                    {savingShop === card.id ? (
+                      <small role="status">Salvando preferências…</small>
+                    ) : data.user === "demo" ? (
+                      <small>Demonstração · salvo neste navegador.</small>
+                    ) : data.cards?.find((c) => c.id === card.id)
+                        ?.nuPayMerchants ? (
+                      <small role="status">
+                        Preferências salvas na sua conta.
+                      </small>
+                    ) : (
+                      <button
+                        className="secondary"
+                        disabled={!!savingShop}
+                        onClick={() => changeSource(card)}
+                      >
+                        Salvar preferências na conta
+                      </button>
+                    )}
+                  </>
+                )}
               </details>
             )}
             {plan.additional > 0 && (

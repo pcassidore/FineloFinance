@@ -945,6 +945,21 @@ export default function Home() {
               mode={mode}
               selectMonth={selectMonth}
               key={"cards-" + data.group}
+              onNuPay={(card) => {
+                version.current++;
+                setData((current) =>
+                  current?.user === data.user && current.group === data.group
+                    ? {
+                        ...current,
+                        cards: current.cards?.map((c) =>
+                          c.id === card.id
+                            ? { ...c, nuPayMerchants: card.nuPayMerchants }
+                            : c,
+                        ),
+                      }
+                    : current,
+                );
+              }}
               updateReview={(next) => {
                 if (next.user === "demo")
                   localStorage.setItem(storage, JSON.stringify(next));
