@@ -171,3 +171,48 @@ assert.equal(adjustedPlan([first]).schedule[1].rounding, -2);
 assert.equal(adjustedPlan([first, second]).future, 20002);
 assert.equal(adjustedPlan([first, refund]).future, 0);
 assert.equal(adjustedPlan([first, { ...first, id: "another" }]).future, 40000);
+const configured = {
+  ...nubank,
+  nuPayMerchants: { ifood: "additional", uber: "principal" },
+};
+const delivery = { ...first, name: "iFood Delivery - NuPay - 1/2", count: 2 };
+const ride = { ...regular, id: "ride", name: "Uber - NuPay", amount: -2500 };
+function byShop(lines, rules = {}) {
+  const a = cardAnalysis(lines, rules);
+  return forecast(
+    configured,
+    settlement(lines, rules),
+    a.net,
+    "2026-12-27",
+    a.matches,
+  );
+}
+const combined = byShop([delivery, ride, pix]);
+assert.equal(combined.used, 2500);
+assert.equal(combined.nuPayUsed, 20000);
+assert.equal(combined.pixUsed, 1598);
+assert.equal(combined.schedule[0].pending, 14098);
+assert.equal(combined.schedule[1].nuPayPending, 10000);
+assert.equal(combined.future, 10000);
+assert.equal(simulate([delivery]).nuPayUsed, 20000);
+assert.equal(project([delivery]).nuPayUsed, 0);
+assert.equal(byShop([{ ...delivery, name: "iFood Club" }]).used, 20000);
+assert.equal(byShop([{ ...delivery, name: "NuPay * IFOOD" }]).nuPayUsed, 20000);
+const canceled = byShop([delivery, ride, refund], { "refund:r": delivery.id });
+assert.equal(canceled.used, 2500);
+assert.equal(canceled.nuPayUsed, 0);
+assert.equal(canceled.future, 0);
+const returned = byShop([delivery, ride, { ...refund, amount: 2500 }], {
+  "refund:r": "ride",
+});
+assert.equal(returned.nuPayUsed, 20000);
+assert.equal(returned.used, 0);
+const proportional = byShop([delivery, ride, pix, { ...pay, amount: 7049 }], {
+  "invoice:p": delivery.due,
+});
+assert.equal(proportional.used, 1250);
+assert.equal(proportional.pixUsed, 799);
+assert.equal(proportional.nuPayUsed, 15000);
+console.log(
+  "OK NuPay por cartão e estabelecimento, parcelas, estornos e limites mistos",
+);

@@ -92,8 +92,21 @@ const { chromium } = require("playwright"),
       await p.getByText("Editar limite").waitFor();
       assert.equal((await snap()).cards[0].limit, 150000);
       await p.getByLabel("Horizonte").selectOption("12");
-      assert.equal(await p.locator(".projection summary").count(), 12);
-      await p.locator(".projection summary").first().click();
+      await p.getByText("Limite por loja no NuPay").click();
+      const shop = p.getByLabel("iFood · limite adicional");
+      assert.ok(await shop.isChecked());
+      await shop.uncheck();
+      assert.ok(!(await shop.isChecked()));
+      await shop.check();
+      await p.getByText("Limite por loja no NuPay").click();
+      assert.equal(
+        await p.locator(".projection details:has(.limitTrack) summary").count(),
+        12,
+      );
+      await p
+        .locator(".projection details:has(.limitTrack) summary")
+        .first()
+        .click();
       await check();
       await click("Faturas");
       await check();

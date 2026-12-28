@@ -7,6 +7,7 @@ export type Card = {
   closing?: number;
   nextOnClosing?: boolean;
   limit: number;
+  nuPayMerchants?: Record<string, "additional" | "principal">;
   installmentForecast?: Record<string, { signature: string; total: number }>;
 };
 export type Line = {
@@ -90,7 +91,7 @@ export function installment(name: string) {
 }
 
 type InvoiceLedger = ReturnType<typeof import("./reconciliation").settlement>;
-// Only this Nubank statement prefix identifies use of the separate Pix line.
+// Pix and NuPay have distinct sources of credit.
 export function isAdditionalPix(card: Card, name: string) {
   return (
     /\bnubank\b/i.test(card.name) &&
@@ -98,6 +99,24 @@ export function isAdditionalPix(card: Card, name: string) {
       name.normalize("NFD").replace(/[\u0300-\u036f]/g, ""),
     )
   );
+}
+
+export function limitSource(card: Card, name: string) {
+  if (isAdditionalPix(card, name)) return "pix";
+  if (!/\bnubank\b/i.test(card.name)) return "principal";
+  const normalized = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!/\bnu ?pay\b/.test(normalized)) return "principal";
+  const merchant = normalized.match(/\b(ifood|uber)\b/)?.[1];
+  return merchant &&
+    (card.nuPayMerchants?.[merchant] ??
+      (merchant === "ifood" ? "additional" : "principal")) === "additional"
+    ? "nupay"
+    : "nupayPrincipal";
 }
 
 export function forecast(
@@ -113,6 +132,7 @@ export function forecast(
       due: string;
       registered: boolean;
       pix: number;
+      nupay: number;
       posted: number;
       paid: number;
       parts: number;
@@ -132,6 +152,7 @@ export function forecast(
         due: cycle(card, m).due,
         registered: false,
         pix: 0,
+        nupay: 0,
         posted: 0,
         paid: 0,
         parts: 0,
@@ -149,18 +170,16 @@ export function forecast(
     row.paid += b.paid;
   }
   // Refunds follow the original payment method even when the credit has a generic label.
-  const pixIds = new Set(
-    ledger.rows
-      .filter(
-        (l) =>
-          l.card === card.id && l.amount < 0 && isAdditionalPix(card, l.name),
-      )
-      .map((l) => l.id),
-  );
+  const sources = new Map<string, "pix" | "nupay">();
+  for (const l of ledger.rows) {
+    if (l.card !== card.id || l.amount >= 0) continue;
+    const source = limitSource(card, l.name);
+    if (source === "pix" || source === "nupay") sources.set(l.id, source);
+  }
   for (const l of ledger.rows) {
     if (l.card !== card.id) continue;
-    if (pixIds.has(l.id) || pixIds.has(matches.get(l.id) ?? ""))
-      get(l.due.slice(0, 7)).pix -= l.amount;
+    const source = sources.get(matches.get(l.id) ?? l.id);
+    if (source) get(l.due.slice(0, 7))[source] -= l.amount;
   }
   // Same merchant can have multiple identical plans. Keep one track per occurrence.
   const groups = new Map<string, Line[][]>();
@@ -226,7 +245,8 @@ export function forecast(
   const first = cycle(card, current).due < today ? offset(current, 1) : current;
   const last = [offset(first, 11), ...months.keys()].sort().pop()!;
   for (let m = first; m <= last; m = offset(m, 1)) get(m);
-  let additional = 0,
+  let pixUsed = 0,
+    nuPayUsed = 0,
     prorated = false,
     used = 0,
     currentParts = 0,
@@ -253,20 +273,34 @@ export function forecast(
       const rounding = extra - automatic;
       const balance = row.posted - row.paid + extra;
       const pending = Math.max(0, balance);
-      const extraPix = row.estimates.reduce(
-        (n, x) => n + (isAdditionalPix(card, x.name) ? x.amount : 0),
-        0,
-      );
+      let pix = row.pix,
+        nupay = row.nupay;
+      for (const x of row.estimates) {
+        const source = sources.get(x.sourceId);
+        if (source === "pix") pix += x.amount;
+        if (source === "nupay") nupay += x.amount;
+      }
+      pix = Math.max(0, pix);
+      nupay = Math.max(0, nupay);
       const gross = row.posted + extra;
-      const pix = Math.max(0, Math.min(gross, row.pix + extraPix));
-      // No split is provided for partial payments. Estimate both balances proportionally.
-      const split = pending > 0 && row.paid > 0 && pix > 0 && pix < gross;
+      const separate = pix + nupay;
+      // Round once across sources so every cent is allocated exactly once.
+      const split =
+        pending > 0 &&
+        row.paid > 0 &&
+        separate > 0 &&
+        (separate < gross || (pix > 0 && nupay > 0));
       if (split) prorated = true;
-      const pixPending = split
-        ? Math.round(pending * (pix / gross))
-        : Math.min(pending, pix);
-      additional += pixPending;
-      used += pending - pixPending;
+      const otherPending = split
+        ? Math.round(pending * Math.min(1, separate / gross))
+        : Math.min(pending, separate);
+      const pixPending = separate
+        ? Math.round(otherPending * (pix / separate))
+        : 0;
+      const nuPayPending = otherPending - pixPending;
+      pixUsed += pixPending;
+      nuPayUsed += nuPayPending;
+      used += pending - otherPending;
       estimated += extra;
       if (row.due < today) overdue += pending;
       else if (row.due.startsWith(first))
@@ -278,6 +312,7 @@ export function forecast(
         balance,
         pending,
         pixPending,
+        nuPayPending,
         signature,
         confirmed,
         rounding,
@@ -286,7 +321,9 @@ export function forecast(
     .filter((r) => r.due >= today);
   return {
     used,
-    additional,
+    additional: pixUsed + nuPayUsed,
+    pixUsed,
+    nuPayUsed,
     prorated,
     available: card.limit - used,
     currentParts,

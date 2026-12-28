@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { forecast, type Card } from "./cycle";
+import { forecast, limitSource, type Card } from "./cycle";
 import {
   coverage,
   type settlement,
@@ -11,6 +11,8 @@ import { parseMoney } from "./statement";
 import "./planning.css";
 
 type Props = {
+  changeSource: (card: Card, merchant: string, useExtra: boolean) => void;
+  temporary: boolean;
   data: Data;
   visible: Card[];
   ledger: ReturnType<typeof settlement>;
@@ -110,6 +112,8 @@ function LimitForm({
 }
 
 export function Planning({
+  changeSource,
+  temporary,
   data,
   visible,
   ledger,
@@ -215,25 +219,68 @@ export function Planning({
                 />
               </div>
             )}
+            {/\bnubank\b/i.test(card.name) && (
+              <details>
+                <summary>Limite por loja no NuPay</summary>
+                <p>
+                  Marque as lojas que usam o limite adicional. As demais usam o
+                  principal. A regra inclui as parcelas e só vale para compras
+                  identificadas como NuPay.
+                </p>
+                {["iFood", "Uber"].map((shop) => (
+                  <label
+                    key={shop}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      marginBlock: 10,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={limitSource(card, shop + " - NuPay") === "nupay"}
+                      onChange={(e) =>
+                        changeSource(card, shop.toLowerCase(), e.target.checked)
+                      }
+                    />
+                    {shop} · limite adicional
+                  </label>
+                ))}
+                <small>
+                  {temporary
+                    ? "Armazenamento indisponível. A mudança vale só nesta sessão."
+                    : "Preferência deste cartão neste navegador."}
+                </small>
+              </details>
+            )}
             {plan.additional > 0 && (
               <div className="cardFigures">
-                <span>
-                  Pix no Crédito · limite adicional em uso
-                  <b>{money(plan.additional)}</b>
-                </span>
+                {plan.pixUsed > 0 && (
+                  <span>
+                    Pix no Crédito · limite adicional em uso
+                    <b>{money(plan.pixUsed)}</b>
+                  </span>
+                )}
+                {plan.nuPayUsed > 0 && (
+                  <span>
+                    NuPay · limite adicional em uso
+                    <b>{money(plan.nuPayUsed)}</b>
+                  </span>
+                )}
                 <span>
                   Total em aberto nas faturas e projeções
                   <b>{money(plan.used + plan.additional)}</b>
                 </span>
                 <small>
-                  O Pix entra na fatura pelo valor cobrado, com os encargos já
-                  incluídos no lançamento. Não reduz o limite principal. O saldo
-                  disponível do limite adicional é desconhecido.
+                  Esses valores entram nas faturas sem consumir o limite
+                  principal. O saldo disponível dos limites adicionais é
+                  desconhecido.
                 </small>
                 {plan.prorated && (
                   <small>
                     O pagamento parcial foi distribuído proporcionalmente entre
-                    os dois limites para esta estimativa.
+                    os limites para esta estimativa.
                   </small>
                 )}
               </div>
@@ -323,6 +370,12 @@ export function Planning({
                       <span>
                         Do saldo a pagar, Pix no Crédito
                         <b>{money(r.pixPending)}</b>
+                      </span>
+                    )}
+                    {r.nuPayPending > 0 && (
+                      <span>
+                        Do saldo a pagar, NuPay no limite adicional
+                        <b>{money(r.nuPayPending)}</b>
                       </span>
                     )}
                     {r.confirmed && (

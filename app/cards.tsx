@@ -21,7 +21,7 @@ import {
   installment,
   schedule,
   pastCutoff,
-  isAdditionalPix,
+  limitSource,
   type Card,
   type Line,
 } from "./cycle";
@@ -57,7 +57,34 @@ const br = (d: string) => d.split("-").reverse().join("/");
 const id = () => crypto.randomUUID();
 export function Cards(props: Props) {
   const { data, month, modal, open, pending, money } = props;
-  const cards = data.cards || [];
+  const keyFor = (id: string) =>
+    "finelo:nupay:" + data.user + ":" + data.group + ":" + id;
+  const [choices, setChoices] = useState<
+    Record<string, Card["nuPayMerchants"]>
+  >({});
+  const [temporary, setTemporary] = useState(false);
+  const cards = (data.cards || []).map((c) => {
+    let nuPayMerchants = choices[c.id];
+    if (!nuPayMerchants)
+      try {
+        nuPayMerchants = JSON.parse(localStorage.getItem(keyFor(c.id)) || "{}");
+      } catch {
+        nuPayMerchants = {};
+      }
+    return { ...c, nuPayMerchants };
+  });
+  function changeSource(c: Card, merchant: string, useExtra: boolean) {
+    const next: Card["nuPayMerchants"] = {
+      ...c.nuPayMerchants,
+      [merchant]: useExtra ? "additional" : "principal",
+    };
+    setChoices({ ...choices, [c.id]: next });
+    try {
+      localStorage.setItem(keyFor(c.id), JSON.stringify(next));
+    } catch {
+      setTemporary(true);
+    }
+  }
   const [selected, pick] = useState(""),
     [owner, person] = useState("");
   const my = cards.filter((c) => c.owner === data.user);
@@ -177,6 +204,8 @@ export function Cards(props: Props) {
             </div>
             {center === "plan" ? (
               <Planning
+                changeSource={changeSource}
+                temporary={temporary}
                 {...{
                   data,
                   visible,
@@ -314,6 +343,7 @@ export function Cards(props: Props) {
                     const original = rows.find(
                       (x) => x.id === analysis.matches.get(l.id),
                     );
+                    const source = limitSource(byId(l.card)!, l.name);
                     const Icon = icons[l.category] || CreditCard;
                     return (
                       <article className="movement enter" key={l.id}>
@@ -322,10 +352,15 @@ export function Cards(props: Props) {
                         </i>
                         <div>
                           <strong>{l.name}</strong>
-                          {kind === "purchase" &&
-                            isAdditionalPix(byId(l.card)!, l.name) && (
-                              <small>Pix no Crédito · limite adicional</small>
-                            )}
+                          {kind === "purchase" && source !== "principal" && (
+                            <small>
+                              {source === "pix"
+                                ? "Pix no Crédito · limite adicional"
+                                : source === "nupay"
+                                  ? "NuPay · limite adicional"
+                                  : "NuPay · limite principal"}
+                            </small>
+                          )}
                           {kind === "payment" && (
                             <small>
                               {link
