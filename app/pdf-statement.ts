@@ -28,6 +28,34 @@ export async function readPDF(file: File) {
         const start = i++;
         while (i < parts.length && Math.abs(parts[start].y - parts[i].y) < 2.8)
           i++;
+        // Nubank sometimes paints two complete limit rows at exactly the same Y.
+        // Preserve stream order only for two independently labelled triples.
+        const band = parts.slice(start, i);
+        const triple = (k: number) =>
+          /^limite adicional (?:de |do )?(?:nupay|pix e boleto)$/i.test(
+            band[k].s,
+          ) &&
+          [k + 1, k + 2].every(
+            (j) =>
+              /^R\$\s*[\d.]+,\d{2}$/.test(band[j].s) &&
+              band[j].x > band[j - 1].x,
+          );
+        if (
+          band.length === 6 &&
+          triple(0) &&
+          triple(3) &&
+          band[0].s !== band[3].s &&
+          [0, 1, 2].every((j) => Math.abs(band[j].x - band[j + 3].x) < 20)
+        ) {
+          for (const k of [0, 3])
+            lines.push(
+              band
+                .slice(k, k + 3)
+                .map((v) => v.s)
+                .join(" "),
+            );
+          continue;
+        }
         lines.push(
           parts
             .slice(start, i)

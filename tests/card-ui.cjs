@@ -94,7 +94,7 @@ const { chromium } = require("playwright"),
       await click("Conciliação de limites");
       await p.getByText("Ler limite adicional de um PDF").click();
       const content =
-        "BT /F1 12 Tf 20 720 Td (Utilizado Disponivel) Tj 0 -20 Td (Limite adicional de NuPay R$ 123,45 R$ 0,00) Tj ET";
+        "BT /F1 12 Tf 20 720 Td (Utilizado Disponivel) Tj 0 -20 Td (Limite adicional de NuPay) Tj 250 0 Td (R$ 123,45) Tj 100 0 Td (R$ 0,00) Tj -350 0 Td (Limite adicional de pix e boleto) Tj 245 0 Td (R$ 215,00) Tj 100 0 Td (R$ 500,00) Tj ET";
       const objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -122,12 +122,13 @@ const { chromium } = require("playwright"),
         mimeType: "application/pdf",
         buffer: Buffer.from(pdf),
       });
-      await p.getByText(/Valor do PDF/).waitFor();
+      await click("Comparar uso de Pix e boleto");
+      assert.equal(await p.getByLabel("Valor no banco").inputValue(), "215,00");
+      await click("Comparar uso de NuPay");
       assert.equal(await p.getByLabel("Valor no banco").inputValue(), "123,45");
-      assert.ok(
-        await p
-          .getByRole("button", { name: "Registrar conferência" })
-          .isDisabled(),
+      assert.equal(
+        await p.locator(".limitCenter select").first().inputValue(),
+        "nupay",
       );
       await p.locator(".limitCenter select").first().selectOption("main");
       await p.getByLabel("Valor no banco").fill("600,00");

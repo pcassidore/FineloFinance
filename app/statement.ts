@@ -125,6 +125,55 @@ export function pdfLimit(text: string) {
     values.add(parseMoney(m[1]));
   return values.size === 1 ? [...values][0] : undefined;
 }
+export function limitTable(text: string) {
+  const rows = text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/\r?\n/)
+    .map((x) => x.trim().replace(/\s+/g, " "));
+  const date = text.match(
+    /data de emiss.o da fatura\s*\((\d\d\/\d\d\/\d{4})\)/i,
+  )?.[1];
+  const cells: { name: string; used: number; available: number }[] = [];
+  const heads = rows.filter((r) =>
+    /^(utilizado disponivel|disponivel utilizado)$/.test(r),
+  );
+  if (heads.length !== 1) return;
+  const header = heads[0],
+    first = header.startsWith("utilizado");
+  const toCents = (v: string) =>
+    parseMoney(v.replace(/[−–]/g, "-").replace(/r\$ */, ""));
+  for (const row of rows.slice(
+    rows.indexOf(header) + 1,
+    rows.indexOf(header) + 11,
+  )) {
+    if (row.startsWith("valor maximo")) break;
+    const m = row.match(
+      /^(limite total|pre-aprovado|nu limite garantido|limite adicional (?:de |do )?(?:nupay|pix e boleto)) ([-−–]?r\$ *[\d.]+,\d{2}) ([-−–]?r\$ *[\d.]+,\d{2})$/,
+    );
+    if (!m) {
+      if (row.startsWith("limite adicional")) return;
+      continue;
+    }
+    const name = m[1].includes("nupay")
+      ? "NuPay"
+      : m[1].includes("pix")
+        ? "Pix e boleto"
+        : m[1] === "pre-aprovado"
+          ? "Pré-aprovado"
+          : m[1] === "limite total"
+            ? "Limite total"
+            : "Nu Limite Garantido";
+    if (cells.some((c) => c.name === name)) return;
+    cells.push({
+      name,
+      used: toCents(m[first ? 2 : 3]),
+      available: toCents(m[first ? 3 : 2]),
+    });
+  }
+  if (cells.length) return { date, cells };
+}
 export type Batch = Awaited<ReturnType<typeof parseStatement>>;
 export async function parseStatement(
   file: File,
@@ -196,6 +245,10 @@ export async function parseStatement(
         /[Dd-]/.test(fields[3]) && !value.startsWith("-") ? "-" + value : value,
       );
     }
+    if (!rows.length && !zero && limitTable(raw))
+      throw Error(
+        "Limites identificados. Use Cartões → Conciliação de limites → Ler limite adicional de um PDF. Para importar as compras deste formato, use o OFX.",
+      );
     if (!rows.length && !zero)
       throw Error(
         "Não encontrei lançamentos com data, descrição e valor. Confira se o PDF tem texto selecionável e datas com ano.",
@@ -260,6 +313,10 @@ export async function parseStatement(
     throw Error("O arquivo contém apenas valores zerados. Nada foi importado.");
   if (!rows.length || rows.length > 500)
     throw Error("Selecione de 1 a 500 registros por arquivo.");
+  const ledgerAmount =
+    fmt === "ofx" && identify(file.name, raw) === "card"
+      ? raw.match(/<LEDGERBAL>\s*<BALAMT>\s*(-?\d+(?:\.\d{1,2})?)\s*</i)?.[1]
+      : undefined;
   const digest = await hash(raw);
   rows.forEach((r, i) => {
     if (!r.source) r.source = fmt + ":" + digest + ":" + i;
@@ -269,6 +326,8 @@ export async function parseStatement(
     fmt,
     digest,
     additionalUsed: pdf ? pdfLimit(raw) : undefined,
+    ledgerBalance:
+      ledgerAmount === undefined ? undefined : parseMoney(ledgerAmount),
     header: raw.slice(0, 700),
     ignored,
     zero,

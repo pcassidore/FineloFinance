@@ -869,6 +869,19 @@ function CardForm({
                     Confira na Central após importar.
                   </p>
                 )}
+                {batch.ledgerBalance !== undefined && (
+                  <p>
+                    Saldo declarado no OFX · {money(batch.ledgerBalance)}. Soma
+                    dos lançamentos ·{" "}
+                    {money(batch.rows.reduce((n, r) => n + r.amount, 0))}.
+                    Diferença ·{" "}
+                    {money(
+                      batch.ledgerBalance -
+                        batch.rows.reduce((n, r) => n + r.amount, 0),
+                    )}
+                    . O saldo não cria lançamentos.
+                  </p>
+                )}
                 {batch.ignored > 0 && (
                   <p>{batch.ignored} linhas de PDF não reconhecidas.</p>
                 )}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { allocation, forecast, type Card, type LimitEvent } from "./cycle";
 import { client, type Data } from "./finance";
-import { parseMoney, pdfLimit } from "./statement";
+import { parseMoney, pdfLimit, limitTable } from "./statement";
 import { readPDF } from "./pdf-statement";
 import type { settlement, cardAnalysis } from "./reconciliation";
 import { dateKey } from "./finance";
@@ -42,6 +42,7 @@ export function LimitCenter({
   done,
   pdf,
 }: Props) {
+  const [table, setTable] = useState<ReturnType<typeof limitTable>>();
   const [field, choose] = useState<Measure | "">(
     pdf === undefined ? "main" : "",
   );
@@ -143,10 +144,23 @@ export function LimitCenter({
   async function extract(file: File) {
     busy(true);
     setValue("");
+    setTable(undefined);
     notify("Lendo PDF…");
     try {
       if (file.size > 10000000) throw Error("Use um PDF de até 10 MB.");
-      const amount = pdfLimit(await readPDF(file));
+      const raw = await readPDF(file);
+      const summary = limitTable(raw);
+      setTable(summary);
+      if (
+        summary?.cells.some(
+          (c) => c.name === "NuPay" || c.name === "Pix e boleto",
+        )
+      ) {
+        choose("");
+        notify("Confira a data do PDF antes de comparar com a posição atual.");
+        return;
+      }
+      const amount = pdfLimit(raw);
       if (amount === undefined)
         throw Error(
           "Não foi possível separar o valor utilizado. Confira se há linhas sobrepostas e informe o valor do aplicativo.",
@@ -244,6 +258,42 @@ export function LimitCenter({
         />
       </details>
       <p role="status">{message}</p>
+      {table && (
+        <section>
+          <h3>Limites do PDF · {table.date || "confira a emissão"}</h3>
+          <p>
+            Valores na emissão da fatura. A coluna Disponível é reproduzida como
+            consta no documento.
+          </p>
+          {table.cells.map((c) => (
+            <div key={c.name} className="cardFigures">
+              <b>{c.name}</b>
+              <span>
+                Utilizado<b>{money(c.used)}</b>
+              </span>
+              <span>
+                Disponível<b>{money(c.available)}</b>
+              </span>
+              {(c.name === "NuPay" || c.name === "Pix e boleto") && (
+                <button
+                  type="button"
+                  className="link"
+                  disabled={saving}
+                  onClick={() => {
+                    choose(c.name === "NuPay" ? "nupay" : "pix");
+                    setValue(decimal(c.used));
+                    notify(
+                      "Valor do PDF selecionado. Confira a data antes de registrar.",
+                    );
+                  }}
+                >
+                  Comparar uso de {c.name}
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
       <details>
         <summary>Dividir compra entre limites</summary>
         <p>

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { invoice, cycle, schedule, installment } from "../app/cycle.ts";
-import { pdfLimit, parseStatement, identify } from "../app/statement.ts";
+import {
+  limitTable,
+  pdfLimit,
+  parseStatement,
+  identify,
+} from "../app/statement.ts";
 const card = { due: 12 };
 const next = { ...card, nextOnClosing: true };
 assert.equal(invoice(next, "2026-12-04").due, "2026-12-12");
@@ -88,3 +93,22 @@ assert.equal(
   pdfLimit(header + "Limite adicional de Pix e boleto R$ 50,00 R$ 0,00"),
   undefined,
 );
+const table = limitTable(
+  "Data de emissão da fatura (05/04/2025)\nUtilizado Disponível\nPré-aprovado -R$ 9,12 R$ 800,00\nLimite adicional de NuPay R$ 50,00 R$ 100,00\nLimite adicional de pix e boleto R$ 120,00 R$ 200,00",
+);
+assert.equal(table.date, "05/04/2025");
+assert.deepEqual(
+  table.cells.map((c) => [c.used, c.available]),
+  [
+    [-912, 80000],
+    [5000, 10000],
+    [12000, 20000],
+  ],
+);
+const balance = await parseStatement(
+  new File([], "fatura.ofx"),
+  undefined,
+  "<OFX><CCSTMTRS><STMTTRN><DTPOSTED>20260101<TRNAMT>-9.99<MEMO>Loja</STMTTRN><LEDGERBAL><BALAMT>-10.00</LEDGERBAL>",
+);
+assert.equal(balance.ledgerBalance, -1000);
+assert.equal(balance.rows.length, 1);
