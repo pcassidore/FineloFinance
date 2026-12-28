@@ -91,6 +91,58 @@ const { chromium } = require("playwright"),
       await click("Salvar limite");
       await p.getByText("Editar limite").waitFor();
       assert.equal((await snap()).cards[0].limit, 150000);
+      await click("Conciliação de limites");
+      await p.getByText("Ler limite adicional de um PDF").click();
+      const content =
+        "BT /F1 12 Tf 20 720 Td (Utilizado Disponivel) Tj 0 -20 Td (Limite adicional de NuPay R$ 123,45 R$ 0,00) Tj ET";
+      const objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "<< /Length " +
+          content.length +
+          " >>\nstream\n" +
+          content +
+          "\nendstream",
+      ];
+      let pdf = "%PDF-1.4\n",
+        xref = "xref\n0 6\n0000000000 65535 f \n";
+      objects.forEach((obj, i) => {
+        xref += String(pdf.length).padStart(10, "0") + " 00000 n \n";
+        pdf += i + 1 + " 0 obj\n" + obj + "\nendobj\n";
+      });
+      pdf +=
+        xref +
+        "trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n" +
+        pdf.length +
+        "\n%%EOF";
+      await p.getByLabel("PDF da fatura").setInputFiles({
+        name: "teste.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from(pdf),
+      });
+      await p.getByText(/Valor do PDF/).waitFor();
+      assert.equal(await p.getByLabel("Valor no banco").inputValue(), "123,45");
+      assert.ok(
+        await p
+          .getByRole("button", { name: "Registrar conferência" })
+          .isDisabled(),
+      );
+      await p.locator(".limitCenter select").first().selectOption("main");
+      await p.getByLabel("Valor no banco").fill("600,00");
+      await click("Registrar conferência");
+      await p.getByText("Registro salvo no histórico.").waitFor();
+      await p.getByText("Dividir compra entre limites").click();
+      await p.getByLabel("Compra ou parcela").selectOption({ index: 1 });
+      await p.getByLabel("Adicional NuPay").fill("5,00");
+      await check();
+      await click("Salvar divisão");
+      assert.equal((await snap()).cards[0].history[0].reported, 500);
+      await p.getByLabel("Compra ou parcela").selectOption({ index: 1 });
+      await click("Restaurar regra automática");
+      assert.equal((await snap()).cards[0].history.length, 3);
+      await click("Limites e projeções");
       await p.getByLabel("Horizonte").selectOption("12");
       await p.getByText("Limite por loja no NuPay").click();
       const shop = p.getByLabel("iFood · limite adicional");

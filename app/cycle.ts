@@ -1,3 +1,26 @@
+export type LimitEvent = {
+  id: number;
+  created_at: string;
+  kind: "main" | "nupay" | "combined" | "pix" | "split" | "auto";
+  item_id: string | null;
+  reported: number;
+  calculated: number;
+};
+export function allocation(card: Card, line: Line, amount = -line.amount) {
+  const type = limitSource(card, line.name);
+  const event = card.history?.find((e) => e.item_id === line.id);
+  const automatic = type === "pix" || type === "nupay" ? amount : 0;
+  const extra =
+    event?.kind === "split"
+      ? Math.min(amount, Math.round(amount * (event.reported / -line.amount)))
+      : automatic;
+  return {
+    source: type === "pix" ? ("pix" as const) : ("nupay" as const),
+    extra,
+    automatic,
+    manual: event?.kind === "split",
+  };
+}
 import type { CardKind } from "./reconciliation";
 export type Card = {
   id: string;
@@ -7,6 +30,7 @@ export type Card = {
   closing?: number;
   nextOnClosing?: boolean;
   limit: number;
+  history?: LimitEvent[];
   nuPayMerchants?: Record<string, "additional" | "principal">;
   installmentForecast?: Record<string, { signature: string; total: number }>;
 };
@@ -170,16 +194,18 @@ export function forecast(
     row.paid += b.paid;
   }
   // Refunds follow the original payment method even when the credit has a generic label.
-  const sources = new Map<string, "pix" | "nupay">();
-  for (const l of ledger.rows) {
-    if (l.card !== card.id || l.amount >= 0) continue;
-    const source = limitSource(card, l.name);
-    if (source === "pix" || source === "nupay") sources.set(l.id, source);
-  }
+  const sources = new Map(
+    ledger.rows
+      .filter((l) => l.card === card.id && l.amount < 0)
+      .map((l) => [l.id, l]),
+  );
   for (const l of ledger.rows) {
     if (l.card !== card.id) continue;
-    const source = sources.get(matches.get(l.id) ?? l.id);
-    if (source) get(l.due.slice(0, 7))[source] -= l.amount;
+    const original = sources.get(matches.get(l.id) ?? l.id);
+    if (original) {
+      const { source, extra } = allocation(card, original, Math.abs(l.amount));
+      get(l.due.slice(0, 7))[source] += l.amount < 0 ? extra : -extra;
+    }
   }
   // Same merchant can have multiple identical plans. Keep one track per occurrence.
   const groups = new Map<string, Line[][]>();
@@ -276,9 +302,13 @@ export function forecast(
       let pix = row.pix,
         nupay = row.nupay;
       for (const x of row.estimates) {
-        const source = sources.get(x.sourceId);
-        if (source === "pix") pix += x.amount;
-        if (source === "nupay") nupay += x.amount;
+        const { source, extra: portion } = allocation(
+          card,
+          sources.get(x.sourceId)!,
+          x.amount,
+        );
+        if (source === "pix") pix += portion;
+        else nupay += portion;
       }
       pix = Math.max(0, pix);
       nupay = Math.max(0, nupay);

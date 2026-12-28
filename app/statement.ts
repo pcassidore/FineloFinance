@@ -85,6 +85,46 @@ export async function readSource(
     ? new TextDecoder("windows-1252").decode(await file.arrayBuffer())
     : raw;
 }
+export function pdfLimit(text: string) {
+  const values = new Set<number>();
+  const normalized = text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\S\n]+/g, " ");
+  // Nubank: only accept one clearly labelled row with both currency cells.
+  // Overlapping rows can interleave the amounts during PDF text extraction.
+  let header = -20,
+    usedFirst = true;
+  const table = normalized
+    .toLowerCase()
+    .split("\n")
+    .map((l) => l.trim());
+  for (const [index, line] of table.entries()) {
+    if (
+      /^(?:limites? )?(?:utilizado disponivel|disponivel utilizado)$/.test(line)
+    ) {
+      header = index;
+      usedFirst = line.indexOf("utilizado") < line.indexOf("disponivel");
+      continue;
+    }
+    if (index - header > 10 || !/^limite adicional\b/.test(line)) continue;
+    if (
+      /pix|boleto/.test(line) &&
+      !/nu ?pay|limite adicional.*limite adicional/.test(line)
+    )
+      continue;
+    const row = line.match(
+      /^limite adicional(?: (?:de |do |para )?nu ?pay)?\s*(?:r\$ *)?([\d.]+,\d{2}) +(?:r\$ *)?([\d.]+,\d{2})$/,
+    );
+    if (!row) return undefined;
+    values.add(parseMoney(row[usedFirst ? 1 : 2]));
+  }
+  for (const m of normalized.matchAll(
+    /(?:^|\n) *(?:valor (?:do )?)?limite adicional(?: (?:do )?nupay)? (?:utilizado|em uso|usado)(?: (?:no )?nupay)? *[:\-]? *(?:\n *)?(?:R\$ *)?((?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}) *(?=\n|$)/gi,
+  ))
+    values.add(parseMoney(m[1]));
+  return values.size === 1 ? [...values][0] : undefined;
+}
 export type Batch = Awaited<ReturnType<typeof parseStatement>>;
 export async function parseStatement(
   file: File,
@@ -132,7 +172,7 @@ export async function parseStatement(
     const years = new Set(raw.match(/\b20\d{2}\b/g) || []);
     for (const line of lines) {
       const head = line.match(/^(\d\d\/\d\d(?:\/(?:20\d\d|\d\d))?)\s+(.+)$/);
-      if (!head || /^saldo\b/i.test(head[2])) continue;
+      if (!head || /^(?:saldo|limite adicional)\b/i.test(head[2])) continue;
       let date = head[1];
       if (date.length === 5 && years.size === 1) date += "/" + [...years][0];
       if (date.length === 8) date = date.slice(0, 6) + "20" + date.slice(6);
@@ -228,6 +268,7 @@ export async function parseStatement(
     rows,
     fmt,
     digest,
+    additionalUsed: pdf ? pdfLimit(raw) : undefined,
     header: raw.slice(0, 700),
     ignored,
     zero,

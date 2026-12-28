@@ -1,3 +1,4 @@
+import { LimitCenter } from "./limit-center";
 import { Planning } from "./planning";
 import { CardCenter } from "./card-center";
 import type { PeriodProps } from "./periods";
@@ -21,6 +22,7 @@ import {
   installment,
   schedule,
   pastCutoff,
+  allocation,
   limitSource,
   type Card,
   type Line,
@@ -132,7 +134,8 @@ export function Cards(props: Props) {
     visible.some((c) => c.id === l.card),
   );
   const links = matchPayments(data);
-  const [center, showCenter] = useState<boolean | "plan">(false);
+  const [center, showCenter] = useState<boolean | "plan" | "limits">(false);
+  const [pdf, setPdf] = useState<{ card: string; amount: number }>();
   const ledger = settlement(
     rows,
     data.cardReview,
@@ -229,13 +232,27 @@ export function Cards(props: Props) {
                 Limites e projeções
               </button>
               <button
+                aria-pressed={center === "limits"}
+                onClick={() => showCenter("limits")}
+              >
+                Conciliação de limites
+              </button>
+              <button
                 aria-pressed={center === true}
                 onClick={() => showCenter(true)}
               >
                 Central de Conciliação
               </button>
             </div>
-            {center === "plan" ? (
+            {center === "limits" ? (
+              visible.map((card) => (
+                <LimitCenter
+                  key={card.id + ":" + pdf?.amount}
+                  {...{ card, data, ledger, analysis, money, done: props.done }}
+                  pdf={pdf?.card === card.id ? pdf.amount : undefined}
+                />
+              ))
+            ) : center === "plan" ? (
               <Planning
                 changeSource={changeSource}
                 savingShop={savingShop}
@@ -378,6 +395,8 @@ export function Cards(props: Props) {
                       (x) => x.id === analysis.matches.get(l.id),
                     );
                     const source = limitSource(byId(l.card)!, l.name);
+                    const share =
+                      l.amount < 0 ? allocation(byId(l.card)!, l) : undefined;
                     const Icon = icons[l.category] || CreditCard;
                     return (
                       <article className="movement enter" key={l.id}>
@@ -386,15 +405,23 @@ export function Cards(props: Props) {
                         </i>
                         <div>
                           <strong>{l.name}</strong>
-                          {kind === "purchase" && source !== "principal" && (
+                          {share?.manual && (
                             <small>
-                              {source === "pix"
-                                ? "Pix no Crédito · limite adicional"
-                                : source === "nupay"
-                                  ? "NuPay · limite adicional"
-                                  : "NuPay · limite principal"}
+                              Principal {money(-l.amount - share.extra)} ·
+                              adicional {money(share.extra)}
                             </small>
                           )}
+                          {kind === "purchase" &&
+                            !share?.manual &&
+                            source !== "principal" && (
+                              <small>
+                                {source === "pix"
+                                  ? "Pix no Crédito · limite adicional"
+                                  : source === "nupay"
+                                    ? "NuPay · limite adicional"
+                                    : "NuPay · limite principal"}
+                              </small>
+                            )}
                           {kind === "payment" && (
                             <small>
                               {link
@@ -468,8 +495,9 @@ export function Cards(props: Props) {
           {...props}
           create={!!create}
           selected={selected}
-          pick={(v) => {
-            showCenter(false);
+          pick={(v, amount) => {
+            setPdf(amount === undefined ? undefined : { card: v, amount });
+            showCenter(amount === undefined ? false : "limits");
             pick(v);
             person("");
           }}
@@ -490,7 +518,11 @@ function CardForm({
   create,
   selected,
   pick,
-}: Props & { create: boolean; selected: string; pick: (v: string) => void }) {
+}: Props & {
+  create: boolean;
+  selected: string;
+  pick: (v: string, amount?: number) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -693,7 +725,7 @@ function CardForm({
         })),
       );
       next.lines = [...(data.lines || []), ...lines];
-      pick(chosen);
+      pick(chosen, batch?.additionalUsed);
       const first = lines.find((l) => kindOf(l) !== "payment");
       await done(next, (first?.due || lines[0].date).slice(0, 7));
     } catch (e) {
@@ -831,6 +863,12 @@ function CardForm({
                   ignorados. Cada linha representa apenas a parcela cobrada.
                   Confira sinais e vencimentos.
                 </p>
+                {batch.additionalUsed !== undefined && (
+                  <p>
+                    Limite adicional utilizado · {money(batch.additionalUsed)}.
+                    Confira na Central após importar.
+                  </p>
+                )}
                 {batch.ignored > 0 && (
                   <p>{batch.ignored} linhas de PDF não reconhecidas.</p>
                 )}

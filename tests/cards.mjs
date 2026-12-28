@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { invoice, cycle, schedule, installment } from "../app/cycle.ts";
-import { parseStatement, identify } from "../app/statement.ts";
+import { pdfLimit, parseStatement, identify } from "../app/statement.ts";
 const card = { due: 12 };
 const next = { ...card, nextOnClosing: true };
 assert.equal(invoice(next, "2026-12-04").due, "2026-12-12");
@@ -55,4 +55,36 @@ assert.equal(csv.kind, "card");
 assert.deepEqual(installment(csv.rows[0].name), { position: 2, count: 6 });
 console.log(
   "OK faturas, parcelas, centavos, anos, OFX e separação dos extratos",
+);
+assert.equal(pdfLimit("Limite adicional utilizado R$ 123,45"), 12345);
+assert.equal(pdfLimit("Limite adicional usado\nR$ 1.200,55"), 120055);
+assert.equal(pdfLimit("Limite adicional disponível R$ 123,45"), undefined);
+assert.equal(
+  pdfLimit(
+    "Limite adicional utilizado 10,00\nLimite adicional utilizado 11,00",
+  ),
+  undefined,
+);
+const header = "Utilizado Disponível\nLimite total R$ 555,00 R$ 777,00\n";
+assert.equal(
+  pdfLimit(
+    header +
+      "Limite adicional de Pix e boleto R$ 111,00 R$ 9,90\nLimite adicional de NuPay R$ 123,45 R$ 0,00",
+  ),
+  12345,
+);
+assert.equal(
+  pdfLimit(
+    header +
+      "Limite adicional de NuPay Pix e boleto R$ 123,45 R$ 111,00 R$ 0,00 R$ 9,90",
+  ),
+  undefined,
+);
+assert.equal(
+  pdfLimit("Disponível Utilizado\nLimite adicional NuPay R$ 0,00 R$ 123,45"),
+  12345,
+);
+assert.equal(
+  pdfLimit(header + "Limite adicional de Pix e boleto R$ 50,00 R$ 0,00"),
+  undefined,
 );

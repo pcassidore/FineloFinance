@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,22)
+ assert.equal(files.length,23)
  for(const file of files){
    if(file==='021_closing_boundary.sql'){
      await db.exec('begin')
@@ -274,6 +274,16 @@ try {
  await sql(`select record_card_items('${g}','${cc}','${JSON.stringify(returns)}')`)
  const itemKey=source=>value(`select s.id from installments s join card_purchases p on s.purchase_id=p.id where p.card_id='${cc}' and p.statement_key='${source}'`)
  const purchaseId=await value(`select s.id from installments s join card_purchases p on s.purchase_id=p.id where p.card_id='${cc}' and not p.is_credit and s.amount=0.50 limit 1`)
+ const logLimit=(amount)=>`insert into limit_history(group_id,card_id,kind,item_id,reported,calculated) values ('${g}','${cc}','split','${purchaseId}',${amount},0)`
+ await db.exec(logLimit(25))
+ await denied(logLimit(51))
+ await denied("delete from limit_history")
+ await login(b)
+ assert.equal(await value("select count(*)::int from limit_history"),0)
+ await denied(logLimit(25))
+ await login(a)
+ assert.equal(Number(await value("select reported from limit_history")),25)
+ console.log("OK limites por titular, histórico e divisão")
  const r1=await itemKey('refund1'),r2=await itemKey('refund2')
  await sql(review(r1,'refund',purchaseId))
  await denied(review(r2,'refund',purchaseId),/já utilizado/)

@@ -216,3 +216,31 @@ assert.equal(proportional.nuPayUsed, 15000);
 console.log(
   "OK NuPay por cartão e estabelecimento, parcelas, estornos e limites mistos",
 );
+const splitCard = {
+  ...configured,
+  history: [{ item_id: delivery.id, kind: "split", reported: 2500 }],
+};
+const divided = (lines, rule = {}) => {
+  const a = cardAnalysis(lines, rule);
+  return forecast(
+    splitCard,
+    settlement(lines, rule),
+    a.net,
+    "2026-12-27",
+    a.matches,
+  );
+};
+assert.equal(divided([delivery]).nuPayUsed, 5000);
+assert.equal(divided([delivery]).used, 15000);
+assert.equal(divided([delivery]).future, 10000);
+assert.equal(
+  divided([delivery, refund], { "refund:r": delivery.id }).additional,
+  0,
+);
+splitCard.history.unshift({
+  item_id: delivery.id,
+  kind: "auto",
+  reported: 10000,
+});
+assert.equal(divided([delivery]).nuPayUsed, 20000);
+console.log("OK divisão, estorno e restauração");

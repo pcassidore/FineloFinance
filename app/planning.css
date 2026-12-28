@@ -101,3 +101,37 @@
     max-width: 100%;
   }
 }
+.limitCenter {
+  border-top: 1px solid var(--line);
+  padding: 18px 0;
+  overflow-wrap: anywhere;
+}
+.limitCenter label {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  font-size: 13px;
+  min-width: 0;
+}
+.limitCenter input,
+.limitCenter select,
+.limitCenter button {
+  max-width: 100%;
+  min-width: 0;
+}
+.limitCenter details {
+  margin: 16px 0;
+}
+.limitCenter details summary {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+}
+.limitCenter h3 {
+  margin: 10px 0;
+}
+.limitCenter .cardFigures {
+  padding: 12px;
+  background: color-mix(in srgb, var(--green) 6%, transparent);
+  border-radius: 12px;
+}

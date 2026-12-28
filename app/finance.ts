@@ -277,6 +277,7 @@ export async function loadData(preferred?: string) {
     invoices,
     purchases,
     installments,
+    limitEvents,
   ] = await Promise.all(
     [
       "financial_accounts",
@@ -295,6 +296,7 @@ export async function loadData(preferred?: string) {
       "card_invoices",
       "card_purchases",
       "installments",
+      "limit_history",
     ].map(rows),
   );
   const members = await db
@@ -431,6 +433,7 @@ export async function loadData(preferred?: string) {
       closing: c.automatic_closing ? undefined : c.closing_day,
       limit: cents(c.base_limit),
       nuPayMerchants: p["nuPayMerchants:" + c.id],
+      history: limitEvents.filter((e) => e.card_id === c.id).reverse(),
       installmentForecast: p["installmentForecast:" + c.id],
     })),
     lines,
