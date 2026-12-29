@@ -1,13 +1,16 @@
+import { readInvoice } from "./comparison";
 import { useState } from "react";
 import { readPDF } from "./pdf-statement";
 import { identify, parseStatement, readSource, type Batch } from "./statement";
 export type Route = (kind: "bank" | "card", batch: Batch) => void;
 export function ImportPicker({
   card = false,
+  onInvoice,
   route,
   close,
 }: {
   card?: boolean;
+  onInvoice?: (value: ReturnType<typeof readInvoice>) => void;
   route: Route;
   close: () => void;
 }) {
@@ -46,6 +49,7 @@ export function ImportPicker({
           onChange={async (ev) => {
             const file = ev.target.files?.[0];
             set(undefined);
+            onInvoice?.(undefined);
             warn("");
             if (!file) return;
             try {
@@ -56,6 +60,13 @@ export function ImportPicker({
                 throw Error(
                   "Este arquivo contém sinais de conta e cartão. Exporte os extratos separadamente.",
                 );
+              if (onInvoice && /\.pdf$/i.test(file.name) && kind !== "bank") {
+                const invoice = readInvoice(raw);
+                if (invoice) {
+                  onInvoice(invoice);
+                  return;
+                }
+              }
               if (kind === (card ? "card" : "bank"))
                 await load(file, raw, kind);
               else set({ file, raw, kind });

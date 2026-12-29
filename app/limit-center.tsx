@@ -1,3 +1,5 @@
+import { InvoiceCheck } from "./invoice-check";
+import { readInvoice } from "./comparison";
 import { useState } from "react";
 import { allocation, forecast, type Card, type LimitEvent } from "./cycle";
 import { client, type Data } from "./finance";
@@ -42,6 +44,8 @@ export function LimitCenter({
   done,
   pdf,
 }: Props) {
+  const [documentPDF, setDocumentPDF] =
+    useState<ReturnType<typeof readInvoice>>();
   const [table, setTable] = useState<ReturnType<typeof limitTable>>();
   const [field, choose] = useState<Measure | "">(
     pdf === undefined ? "main" : "",
@@ -145,10 +149,12 @@ export function LimitCenter({
     busy(true);
     setValue("");
     setTable(undefined);
+    setDocumentPDF(undefined);
     notify("Lendo PDF…");
     try {
       if (file.size > 10000000) throw Error("Use um PDF de até 10 MB.");
       const raw = await readPDF(file);
+      setDocumentPDF(readInvoice(raw));
       const summary = limitTable(raw);
       setTable(summary);
       if (
@@ -258,6 +264,14 @@ export function LimitCenter({
         />
       </details>
       <p role="status">{message}</p>
+      {documentPDF && (
+        <InvoiceCheck
+          key={card.id}
+          invoice={documentPDF}
+          money={money}
+          saved={(data.lines || []).filter((l) => l.card === card.id)}
+        />
+      )}
       {table && (
         <section>
           <h3>Limites do PDF · {table.date || "confira a emissão"}</h3>

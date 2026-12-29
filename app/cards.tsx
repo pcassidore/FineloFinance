@@ -1,3 +1,5 @@
+import { InvoiceCheck } from "./invoice-check";
+import { readInvoice } from "./comparison";
 import { LimitCenter } from "./limit-center";
 import { Planning } from "./planning";
 import { CardCenter } from "./card-center";
@@ -556,6 +558,8 @@ function CardForm({
   const [kinds, setKinds] = useState<Record<number, CardKind>>({});
   const [fixed, override] = useState("");
   const [confirmed, confirm] = useState(false);
+  const [documentPDF, setDocumentPDF] =
+    useState<ReturnType<typeof readInvoice>>();
   const existing = (data.lines || []).filter((l) => l.card === chosen);
   const sources = importKeys(batch?.rows || [], existing);
   const preview =
@@ -834,7 +838,37 @@ function CardForm({
             <small>Em meses curtos, usamos o último dia disponível.</small>
           </>
         ) : importing && !batch ? (
-          <ImportPicker card route={route} close={close} />
+          <>
+            <ImportPicker
+              card
+              route={route}
+              close={close}
+              onInvoice={setDocumentPDF}
+            />
+            {documentPDF && (
+              <>
+                <label>
+                  Cartão de crédito
+                  <select
+                    value={chosen}
+                    onChange={(e) => choose(e.target.value)}
+                  >
+                    {cards.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <InvoiceCheck
+                  key={chosen}
+                  invoice={documentPDF}
+                  saved={existing}
+                  money={money}
+                />
+              </>
+            )}
+          </>
         ) : (
           <>
             <label>
@@ -868,6 +902,14 @@ function CardForm({
                     Limite adicional utilizado · {money(batch.additionalUsed)}.
                     Confira na Central após importar.
                   </p>
+                )}
+                {batch.fmt === "ofx" && (
+                  <InvoiceCheck
+                    key={batch.digest + chosen}
+                    batch={batch}
+                    saved={existing}
+                    money={money}
+                  />
                 )}
                 {batch.ledgerBalance !== undefined && (
                   <p>
