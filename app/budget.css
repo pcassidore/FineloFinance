@@ -1,0 +1,114 @@
+.budgetPanel,
+.budgetPanel article,
+.pricedTask {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.budgetPanel article,
+.pricedTask {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 6px;
+}
+.budgetPanel header,
+.planScope,
+.budgetPanel form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.budgetPanel header {
+  justify-content: space-between;
+  margin: 0;
+}
+.budgetPanel p {
+  margin: 0;
+  line-height: 1.6;
+}
+.budgetPanel small,
+.budgetPanel summary {
+  color: var(--dim);
+  font-size: 13px;
+}
+.budgetPanel summary {
+  cursor: pointer;
+}
+.planScope {
+  gap: 4px;
+}
+.planScope button {
+  border-radius: 14px;
+  padding: 8px 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.planScope button[aria-pressed="true"] {
+  background: var(--mint);
+  color: #09283b;
+}
+.planFigures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+}
+.planFigures strong {
+  display: block;
+  font-size: 1.3rem;
+  margin-top: 4px;
+}
+.planTrack {
+  background: var(--line);
+  border-radius: 10px;
+  height: 9px;
+  overflow: hidden;
+}
+.planTrack div {
+  height: 100%;
+  background: var(--green);
+  transition: width 0.45s ease;
+  animation: planIn 0.4s;
+  transform-origin: left;
+}
+@keyframes planIn {
+  from {
+    transform: scaleX(0);
+  }
+}
+.planTrack .near {
+  background: #e3a42d;
+}
+.planTrack .over {
+  background: #e46c58;
+}
+.budgetPanel .planWarn {
+  color: var(--green);
+  font-weight: 800;
+  border-left: 4px solid #e46c58;
+  padding-left: 8px;
+}
+.budgetPanel form {
+  align-items: end;
+}
+.budgetPanel label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.budgetPanel input {
+  background: transparent;
+  border: 1px solid var(--line);
+  padding: 10px;
+  color: inherit;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .planTrack div {
+    animation: none;
+    transition: none;
+  }
+}

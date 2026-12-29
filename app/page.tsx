@@ -1,4 +1,5 @@
 "use client";
+import { BudgetPanel } from "./budget-panel";
 import { transfers } from "./transfers";
 import { PeriodSwitch, YearTable } from "./year";
 import { type Mode, totals } from "./periods";
@@ -13,6 +14,7 @@ import {
 import Couple from "./couple";
 import { Avatar, Profile, ThemeButton, useAppearance } from "./profile";
 import {
+  CalendarRange,
   CreditCard,
   LayoutDashboard,
   ArrowLeftRight,
@@ -66,6 +68,7 @@ const sections = [
   "Casal",
   "Meu perfil",
   "Cartões",
+  "Planejamento",
 ];
 const icons = [
   LayoutDashboard,
@@ -75,6 +78,7 @@ const icons = [
   Users,
   Users,
   CreditCard,
+  CalendarRange,
 ];
 const monthName = (key: string) =>
   new Date(key + "-01T12:00:00")
@@ -226,6 +230,7 @@ export default function Home() {
   const [authMode, setMode] = useState("login"),
     [notice, setNotice] = useState(""),
     [show, setShow] = useState(false);
+  const [joint, setJoint] = useState(false);
   const [mode, change] = useState<Mode>("month");
   function selectMonth(v: string) {
     setMonth(v);
@@ -602,6 +607,17 @@ export default function Home() {
     setNotice("");
     setModal(which);
   }
+  const budget =
+    tab === 7 || (tab === 0 && mode === "month") ? (
+      <BudgetPanel
+        key={data.group + month + tab}
+        {...{ data, month, cash, money, done, masked }}
+        shared={joint}
+        scope={setJoint}
+        net={cards.net}
+        open={tab === 0 ? () => navigate(7) : undefined}
+      />
+    ) : null;
   const goals = (
     <section className="panel goals">
       <header>
@@ -618,7 +634,7 @@ export default function Home() {
         </button>
       )}
       {data.goals.slice(0, tab === 0 ? 3 : undefined).map((g, i) => {
-        const pct = Math.round((g.current / g.target) * 100),
+        const pct = Math.min(100, Math.floor((g.current * 100) / g.target)),
           Icon = [House, Plane, ShieldCheck][i] || Target;
         return (
           <div className="goal" key={i}>
@@ -674,7 +690,7 @@ export default function Home() {
       <aside className={menu ? "visible" : ""}>
         <img width="142" src="/finelo.svg" alt="Finelo" />
         <small>Menu principal</small>
-        {[0, 1, 6, 2, 3, 4].map((i) => {
+        {[0, 1, 6, 7, 2, 3, 4].map((i) => {
           const label = sections[i];
           const Icon = icons[i];
           return (
@@ -754,7 +770,7 @@ export default function Home() {
         <div className="content enter" key={tab}>
           <div className="heading">
             <h1>{sections[tab]}</h1>
-            {(tab < 3 || tab === 6) && (
+            {(tab < 3 || tab === 6 || tab === 7) && (
               <div className="month">
                 <button
                   aria-label={
@@ -774,6 +790,7 @@ export default function Home() {
                   disabled={
                     tab !== 1 &&
                     tab !== 6 &&
+                    tab !== 7 &&
                     period >= today.slice(0, period.length)
                   }
                   onClick={() =>
@@ -882,6 +899,7 @@ export default function Home() {
                   </small>
                 </section>
               )}
+              {budget}
               {mode === "year" ? (
                 <section className="panel">
                   <YearTable
@@ -939,6 +957,7 @@ export default function Home() {
               }}
             />
           )}
+          {tab === 7 && budget}
           {tab === 3 && goals}
           {tab === 6 ? (
             <Cards

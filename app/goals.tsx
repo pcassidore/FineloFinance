@@ -8,6 +8,8 @@ const format = (v: number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+const paidTasks = (items: Task[]) =>
+  items.reduce((n, t) => n + (t.completed ? t.amount || 0 : 0), 0);
 export function GoalForm({
   data,
   index,
@@ -33,6 +35,10 @@ export function GoalForm({
   function patch(id: string, changes: Partial<Task>) {
     set(tasks.map((t) => (t.id === id ? { ...t, ...changes } : t)));
   }
+  const reserved = (goal?.current || 0) - paidTasks(goal?.tasks || []);
+  const paid = paidTasks(tasks),
+    progress = reserved + paid;
+  const targetCents = Number(value.replace(/\D/g, ""));
   const read = !!goal?.owner && goal.owner !== data.user;
   async function submit(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault();
@@ -60,7 +66,7 @@ export function GoalForm({
           name,
           deadline,
           target,
-          current: goal?.current || 0,
+          current: progress,
           tasks,
           history,
         };
@@ -173,43 +179,90 @@ export function GoalForm({
           )}
         </header>
         {tasks.map((t, i) => (
-          <div key={t.id} className="taskLine">
-            <input
-              disabled={read}
-              type="checkbox"
-              aria-label={"Concluir tarefa " + (i + 1)}
-              checked={!!t.completed}
-              onChange={(e) =>
-                patch(t.id, { completed: e.target.checked ? dateKey() : "" })
-              }
-            />
-            <input
-              disabled={read}
-              aria-label={"Tarefa " + (i + 1)}
-              placeholder="Descrição da tarefa"
-              maxLength={150}
-              required
-              value={t.name}
-              onChange={(e) => patch(t.id, { name: e.target.value })}
-            />
-            <input
-              disabled={read}
-              aria-label={"Prazo da tarefa " + (i + 1)}
-              type="date"
-              value={t.due || ""}
-              onChange={(e) => patch(t.id, { due: e.target.value })}
-            />
-            {!read && (
-              <button
-                type="button"
-                aria-label={"Remover tarefa " + (i + 1)}
-                onClick={() => set(tasks.filter((x) => x.id !== t.id))}
-              >
-                <Trash2 size={16} />
-              </button>
-            )}
-          </div>
+          <section key={t.id} className="pricedTask">
+            <div className="taskLine">
+              <input
+                disabled={read}
+                type="checkbox"
+                aria-label={"Concluir tarefa " + (i + 1)}
+                checked={!!t.completed}
+                onChange={(e) =>
+                  patch(t.id, { completed: e.target.checked ? dateKey() : "" })
+                }
+              />
+              <input
+                disabled={read}
+                aria-label={"Tarefa " + (i + 1)}
+                placeholder="Descrição da tarefa"
+                maxLength={150}
+                required
+                value={t.name}
+                onChange={(e) => patch(t.id, { name: e.target.value })}
+              />
+              <input
+                disabled={read}
+                aria-label={"Prazo da tarefa " + (i + 1)}
+                type="date"
+                value={t.due || ""}
+                onChange={(e) => patch(t.id, { due: e.target.value })}
+              />
+              {!read && (
+                <button
+                  type="button"
+                  aria-label={"Remover tarefa " + (i + 1)}
+                  onClick={() => set(tasks.filter((x) => x.id !== t.id))}
+                >
+                  <Trash2 size={16} />
+                </button>
+              )}
+            </div>
+            <label>
+              Valor da tarefa {i + 1} (R$, opcional)
+              <input
+                disabled={read}
+                inputMode="numeric"
+                placeholder="Sem valor"
+                value={t.amount ? format(t.amount) : ""}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => {
+                  const digits = e.target.value
+                    .replace(/\D/g, "")
+                    .replace(/^0+/, "");
+                  if (digits.length <= 14)
+                    patch(t.id, { amount: Number(digits) || null });
+                }}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  try {
+                    const amount = parseMoney(e.clipboardData.getData("text"));
+                    if (amount <= 0) throw Error();
+                    patch(t.id, { amount });
+                  } catch {
+                    warn("Confira o valor da tarefa.");
+                  }
+                }}
+              />
+            </label>
+          </section>
         ))}
+        <div className="routeBox">
+          <strong>
+            Progresso financeiro · {money(progress)}{" "}
+            {targetCents > 0 &&
+              " · " +
+                Math.min(100, Math.floor((progress * 100) / targetCents)) +
+                "%"}
+          </strong>
+          <small>
+            Reservado · {money(reserved)}
+            <br />
+            Tarefas concluídas · {money(paid)}
+          </small>
+          <small>
+            Conclua a tarefa quando pagar. Informe apenas valores que ainda não
+            estão nas reservas. Isso não cria uma saída na conta.
+          </small>
+        </div>
         {goal && (
           <section>
             <strong>Histórico de valores</strong>

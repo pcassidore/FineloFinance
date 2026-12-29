@@ -41,6 +41,7 @@ export type Entry = {
   competence?: string;
 };
 export type Task = {
+  amount?: number | null;
   id: string;
   name: string;
   due?: string;
@@ -61,7 +62,17 @@ export type Personal = {
   pronouns?: string;
   avatar?: string;
 };
+export type Budget = {
+  id: string;
+  owner: string;
+  shared: boolean;
+  month: string;
+  category: string;
+  limit: number;
+  history: { at: string; before: number; after: number }[];
+};
 export type Data = {
+  budgets?: Budget[];
   cardHistory?: ReviewEvent[];
   cardReview?: Record<string, string>;
   transferRules?: Record<string, boolean>;
@@ -278,6 +289,7 @@ export async function loadData(preferred?: string) {
     purchases,
     installments,
     limitEvents,
+    budgets,
   ] = await Promise.all(
     [
       "financial_accounts",
@@ -297,6 +309,7 @@ export async function loadData(preferred?: string) {
       "card_purchases",
       "installments",
       "limit_history",
+      "monthly_budgets",
     ].map(rows),
   );
   const members = await db
@@ -394,14 +407,13 @@ export async function loadData(preferred?: string) {
         id: t.id,
         name: t.name,
         due: t.deadline || "",
+        amount: t.planned == null ? null : cents(t.planned),
         completed: t.completed_on || "",
       })),
     target: cents(p.target),
-    current: Math.round(
-      (cents(p.target) *
-        (progress.find((x) => x.id === p.id)?.financial_pct || 0)) /
-        100,
-    ),
+    current:
+      cents(progress.find((x) => x.id === p.id)?.reserved || 0) +
+      cents(progress.find((x) => x.id === p.id)?.paid || 0),
   }));
   const purchaseMap = new Map(purchases.map((p) => [p.id, p]));
   const invoiceMap = new Map(invoices.map((i) => [i.id, i]));
@@ -435,6 +447,15 @@ export async function loadData(preferred?: string) {
       nuPayMerchants: p["nuPayMerchants:" + c.id],
       history: limitEvents.filter((e) => e.card_id === c.id).reverse(),
       installmentForecast: p["installmentForecast:" + c.id],
+    })),
+    budgets: budgets.map((b) => ({
+      id: b.id,
+      month: b.month_start.slice(0, 7),
+      owner: b.owner_id,
+      shared: b.shared,
+      category: b.category_id || "",
+      limit: cents(b.limit_amount),
+      history: b.history,
     })),
     lines,
     ...reviewState(p, group),
