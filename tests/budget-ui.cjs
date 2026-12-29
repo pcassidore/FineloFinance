@@ -68,7 +68,55 @@ const { chromium } = require("playwright"),
       await click("Salvar");
       assert.equal((await sample()).goals.at(-1).current, 0);
       await check();
-      console.log("Planejamento e metas OK", width);
+      const upload = (raw) =>
+        dlg
+          .locator("input[type=file]")
+          .first()
+          .setInputFiles({
+            name: "Nubank_2026-10-12.ofx",
+            mimeType: "application/octet-stream",
+            buffer: Buffer.from(raw),
+          });
+      await tab("Movimentações");
+      await click("Importar extrato");
+      await upload(
+        "<OFX><BANKACCTFROM><STMTTRN><DTPOSTED>20261008<TRNAMT>-1250.00<FITID>Trip1<MEMO>Loja Teste",
+      );
+      await click("Importar selecionados");
+      await click("Revisar vínculo");
+      await click("Fechar");
+      assert.equal((await sample()).goals.at(-1).current, 0);
+      await click("Revisar vínculo");
+      await click("Confirmar vínculos e salvar");
+      await dlg.waitFor({ state: "hidden" });
+      const a = await sample();
+      assert.equal(a.goals.at(-1).current, 125000);
+      assert.equal(a.entries.length, 49);
+      assert.equal(a.goals.at(-1).tasks[0].bankExpense, a.entries[0].id);
+      await tab("Metas");
+      await click("Teste viagem");
+      await click("Desvincular e reabrir tarefa");
+      await click("Confirmar vínculos e salvar");
+      await dlg.waitFor({ state: "hidden" });
+      assert.equal((await sample()).goals.at(-1).current, 0);
+      await tab("Cartões");
+      await click("Importar fatura");
+      await upload(
+        "<OFX><CREDITCARDMSGSRSV1><CCSTMTRS><STMTTRN><DTPOSTED>20261008<TRNAMT>-1290.90<FITID>Flight1<MEMO>Latam Airlines",
+      );
+      await dlg.locator("[name=due]").fill("12");
+      await click("Salvar cartão");
+      await p.getByText(/Conf.*cartão, os valores/).click();
+      await click("Importar selecionados");
+      await click("Revisar vínculo");
+      await click("Confirmar vínculos e salvar");
+      await dlg.waitFor({ state: "hidden" });
+      const b = await sample();
+      assert.equal(b.goals.at(-1).current, 129090);
+      assert.equal(b.goals.at(-1).tasks[0].cardExpense, b.lines[0].id);
+      assert.equal(b.lines.length, 1);
+      await check();
+      console.log("Planejamento, metas e vínculos de conta e cartão OK", width);
       await p.close();
     }
   } finally {

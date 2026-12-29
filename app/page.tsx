@@ -1,4 +1,11 @@
 "use client";
+import {
+  expenses,
+  suggestions,
+  linkedId,
+  contribution,
+  type Expense,
+} from "./goal-links";
 import { BudgetPanel } from "./budget-panel";
 import { transfers } from "./transfers";
 import { PeriodSwitch, YearTable } from "./year";
@@ -243,6 +250,8 @@ export default function Home() {
   const [modal, setModal] = useState(""),
     [statement, setStatement] = useState("");
   const [pending, file] = useState<Batch>();
+  const [fresh, setFresh] = useState<string[]>([]);
+  const [suggestion, review] = useState<{ id: string; e: Expense }>();
   const [goalIndex, selectGoal] = useState(-1);
   const recovery = useRef(false);
   const today = dateKey();
@@ -328,6 +337,8 @@ export default function Home() {
     file(undefined);
     setModal("");
     setTab(i);
+    review(undefined);
+    setFresh([]);
     setMenu(false);
     setStatement("");
     setNotice("");
@@ -584,6 +595,24 @@ export default function Home() {
     );
   };
   async function done(next: Data, period?: string, again = false) {
+    if (
+      pending &&
+      !again &&
+      period &&
+      (modal === "Importar" || modal === "Importar fatura")
+    ) {
+      const old = new Set(
+        [...data!.entries, ...(data!.lines || [])].map((e) => e.id),
+      );
+      setFresh([
+        ...next.entries
+          .filter((e) => !old.has(e.id) && e.source)
+          .map((e) => "b:" + e.account + ":" + e.source),
+        ...(next.lines || [])
+          .filter((l) => !old.has(l.id) && l.source)
+          .map((l) => "c:" + l.card + ":" + l.source),
+      ]);
+    }
     if (isDemo) {
       localStorage.setItem(storage, JSON.stringify(next));
       setData(next);
@@ -618,6 +647,25 @@ export default function Home() {
         open={tab === 0 ? () => navigate(7) : undefined}
       />
     ) : null;
+  const choices = expenses(data, cash, cards.net, isBillDebit);
+  const proposed = fresh.length
+    ? suggestions(data.goals, data.user, choices, new Set(fresh))
+    : [];
+  const available = new Map(choices.map((e) => [e.id, e.amount]));
+  const displayGoals = data.goals.map((g) => {
+    const invalid =
+      g.tasks?.filter(
+        (t) =>
+          linkedId(t) &&
+          available.get(linkedId(t)!) !== t.actual &&
+          (!g.owner || g.owner === data.user),
+      ) || [];
+    return {
+      ...g,
+      current: g.current - invalid.reduce((s, t) => s + contribution(t), 0),
+      invalid: invalid.length,
+    };
+  });
   const goals = (
     <section className="panel goals">
       <header>
@@ -633,7 +681,7 @@ export default function Home() {
           Criar primeira meta
         </button>
       )}
-      {data.goals.slice(0, tab === 0 ? 3 : undefined).map((g, i) => {
+      {displayGoals.slice(0, tab === 0 ? 3 : undefined).map((g, i) => {
         const pct = Math.min(100, Math.floor((g.current * 100) / g.target)),
           Icon = [House, Plane, ShieldCheck][i] || Target;
         return (
@@ -662,6 +710,7 @@ export default function Home() {
                 />
               </div>
               <small>
+                {g.invalid > 0 && "Revise vínculos alterados ou estornados · "}
                 {money(g.current)} de {money(g.target)}
                 {g.deadline &&
                   " · Até " + g.deadline.split("-").reverse().join("/")}
@@ -825,6 +874,46 @@ export default function Home() {
           </div>
           {[0, 1, 6].includes(tab) && (
             <PeriodSwitch mode={mode} change={change} />
+          )}
+          {proposed.length > 0 && (
+            <section className="panel goalMatches">
+              <header>
+                <h2>Vínculos sugeridos para metas</h2>
+                <button className="link" onClick={() => setFresh([])}>
+                  Ignorar sugestões
+                </button>
+              </header>
+              <p>
+                Importação salva. Revise cada sugestão antes de concluir a
+                tarefa.
+              </p>
+              <div>
+                {proposed.map(({ index, task, e, why }) => (
+                  <article key={task.id + e.id}>
+                    <strong>
+                      {data.goals[index].name} · {task.name}
+                    </strong>
+                    <span>
+                      {e.name} · {money(e.amount)} ·{" "}
+                      {e.date.split("-").reverse().join("/")}
+                    </span>
+                    <small>
+                      {e.label} · {why}
+                    </small>
+                    <button
+                      className="link"
+                      onClick={() => {
+                        selectGoal(index);
+                        review({ id: task.id, e });
+                        setModal("Meta");
+                      }}
+                    >
+                      Revisar vínculo
+                    </button>
+                  </article>
+                ))}
+              </div>
+            </section>
           )}
           {notice && !modal && <p role="status">{notice}</p>}
           {tab === 0 && movement.pairs.some((p) => p.reason === "check") && (
@@ -1086,9 +1175,15 @@ export default function Home() {
         <GoalForm
           data={data}
           money={money}
+          choices={choices}
+          suggestion={suggestion}
           index={goalIndex}
-          close={() => setModal("")}
+          close={() => {
+            review(undefined);
+            setModal("");
+          }}
           done={async (next) => {
+            review(undefined);
             if (isDemo) {
               localStorage.setItem(storage, JSON.stringify(next));
               setData(next);

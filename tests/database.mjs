@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,24)
+ assert.equal(files.length,25)
  for(const file of files){
    if(file==='021_closing_boundary.sql'){
      await db.exec('begin')
@@ -232,6 +232,24 @@ try {
  assert.equal(Number(await paid()),50.55)
  await sql(withTask(5055,''))
  assert.equal(Number(await paid()),0)
+ const expense=await add('transactions','account_id,description,amount,kind,competence,paid_on,state',`'${account}','Passagem',75,'expense',current_date,current_date,'posted'`)
+ const cardLine=await value(`select id from installments where purchase_id='${purchase}' limit 1`)
+ const attach=(fields,id=moveId)=>`select save_goal('${g}','${goal}','Viagem',1100,null,'${JSON.stringify([{id,name:"Reserva",amount:5000,...fields}])}')`
+ await denied(attach({bankExpense:expense,actual:7700}),/alterada/)
+ await sql(attach({bankExpense:expense,actual:7500}))
+ assert.equal(Number(await paid()),75)
+ await denied(attach({}),/mudaram/)
+ await sql(attach({bankExpense:expense,actual:7500,previousExpense:expense}))
+ await sql(attach({previousExpense:expense}))
+ assert.equal(Number(await paid()),0)
+ await sql(attach({cardExpense:cardLine,actual:10000}))
+ assert.equal(Number(await paid()),100)
+ await denied(attach({cardExpense:cardLine,actual:10000}).replace("'"+goal+"'","null").replace(moveId,crypto.randomUUID()),/unique|duplicate/)
+ await sql(attach({previousExpense:cardLine}))
+ await sql(attach({bankExpense:expense,actual:7500}))
+ await sql(`delete from transactions where id='${expense}'`)
+ assert.equal(Number(await paid()),0)
+ console.log('OK vínculos de conta, cartão, duplicidade, remoção e formulários desatualizados')
  const plan=await add('monthly_budgets','month_start,category_id,limit_amount',`'2027-02-01','${cat}',200`)
  await sql(`update monthly_budgets set limit_amount=250 where id='${plan}'`)
  assert.equal(Number(await value(`select history->0->>'before' from monthly_budgets where id='${plan}'`)),200)

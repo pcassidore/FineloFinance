@@ -1,3 +1,4 @@
+import { linkedId, link, contribution, type Expense } from "./goal-links";
 import { useRef, useState, useEffect, type FormEvent } from "react";
 import { client, dateKey, type Data, type Task } from "./finance";
 import { parseMoney } from "./statement";
@@ -9,14 +10,18 @@ const format = (v: number) =>
     maximumFractionDigits: 2,
   });
 const paidTasks = (items: Task[]) =>
-  items.reduce((n, t) => n + (t.completed ? t.amount || 0 : 0), 0);
+  items.reduce((n, t) => n + contribution(t), 0);
 export function GoalForm({
+  choices,
+  suggestion,
   data,
   index,
   close,
   done,
   money,
 }: {
+  choices: Expense[];
+  suggestion?: { id: string; e: Expense };
   data: Data;
   index: number;
   close: () => void;
@@ -24,7 +29,37 @@ export function GoalForm({
   money: (n: number) => string;
 }) {
   const goal = data.goals[index];
-  const [tasks, set] = useState<Task[]>(goal?.tasks || []);
+  const [tasks, set] = useState<Task[]>(() =>
+    (goal?.tasks || []).map((t) =>
+      suggestion?.id === t.id ? link(t, suggestion.e) : t,
+    ),
+  );
+  const [picker, pick] = useState(""),
+    [search, query] = useState("");
+  const prior = (t: Task) => {
+    const before = goal?.tasks?.find((x) => x.id === t.id);
+    return before && linkedId(before);
+  };
+  const occupied = new Set([
+    ...data.goals.flatMap((g, i) =>
+      i === index ? [] : g.tasks?.map(linkedId) || [],
+    ),
+    ...tasks.map(linkedId),
+  ]);
+  const options = choices.filter(
+    (e) =>
+      !occupied.has(e.id) &&
+      (!e.project || e.project === goal?.id) &&
+      [e.name, e.label, e.date, money(e.amount)]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
+  const changed = tasks.some((t) => prior(t) !== linkedId(t));
+  const invalid = (t: Task) =>
+    !!linkedId(t) &&
+    !choices.some((e) => e.id === linkedId(t) && e.amount === t.actual);
+
   const [value, update] = useState(goal ? format(goal.target) : "");
   const [busy, save] = useState(false),
     [error, warn] = useState("");
@@ -36,10 +71,13 @@ export function GoalForm({
     set(tasks.map((t) => (t.id === id ? { ...t, ...changes } : t)));
   }
   const reserved = (goal?.current || 0) - paidTasks(goal?.tasks || []);
-  const paid = paidTasks(tasks),
+  const paid = paidTasks(tasks.filter((t) => readOnlyGoal() || !invalid(t))),
     progress = reserved + paid;
   const targetCents = Number(value.replace(/\D/g, ""));
-  const read = !!goal?.owner && goal.owner !== data.user;
+  function readOnlyGoal() {
+    return !!goal?.owner && goal.owner !== data.user;
+  }
+  const read = readOnlyGoal();
   async function submit(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault();
     if (read || busy) return;
@@ -49,6 +87,10 @@ export function GoalForm({
     save(true);
     warn("");
     try {
+      if (tasks.some(invalid))
+        throw Error(
+          "Desvincule as despesas alteradas ou estornadas antes de salvar.",
+        );
       const target = parseMoney(value);
       if (!name || target <= 0 || tasks.some((t) => !t.name.trim()))
         throw Error("Confira o nome, o valor e as tarefas.");
@@ -77,11 +119,11 @@ export function GoalForm({
           title: name,
           amount: target / 100,
           due: deadline || null,
-          tasks,
+          tasks: tasks.map((t) => ({ ...t, previousExpense: prior(t) })),
         });
         if (result.error)
           throw Error(
-            "Não foi possível atualizar a meta. Confira sua conexão.",
+            "Não foi possível salvar. Confira se a despesa já está vinculada ou se a meta mudou.",
           );
       }
       await done(next);
@@ -182,7 +224,7 @@ export function GoalForm({
           <section key={t.id} className="pricedTask">
             <div className="taskLine">
               <input
-                disabled={read}
+                disabled={read || !!linkedId(t) || !!prior(t)}
                 type="checkbox"
                 aria-label={"Concluir tarefa " + (i + 1)}
                 checked={!!t.completed}
@@ -206,7 +248,7 @@ export function GoalForm({
                 value={t.due || ""}
                 onChange={(e) => patch(t.id, { due: e.target.value })}
               />
-              {!read && (
+              {!read && !linkedId(t) && !prior(t) && (
                 <button
                   type="button"
                   aria-label={"Remover tarefa " + (i + 1)}
@@ -216,6 +258,89 @@ export function GoalForm({
                 </button>
               )}
             </div>
+            {!read && (
+              <div className="taskExpense">
+                {linkedId(t) ? (
+                  <>
+                    <strong>
+                      {invalid(t)
+                        ? "Despesa alterada, estornada ou indisponível"
+                        : prior(t)
+                          ? "Despesa vinculada"
+                          : "Confirme o vínculo ao salvar"}
+                    </strong>
+                    {choices
+                      .filter((e) => e.id === linkedId(t))
+                      .map((e) => (
+                        <span key={e.id}>
+                          {e.name} · {money(e.amount)} · {e.label} ·{" "}
+                          {e.date.split("-").reverse().join("/")}
+                        </span>
+                      ))}
+                    <button
+                      className="link"
+                      type="button"
+                      onClick={() => patch(t.id, link(t))}
+                    >
+                      Desvincular e reabrir tarefa
+                    </button>
+                  </>
+                ) : prior(t) ? (
+                  <small>
+                    Salve para desfazer o vínculo e reabrir a tarefa.
+                  </small>
+                ) : (
+                  <>
+                    <button
+                      className="link"
+                      type="button"
+                      onClick={() => {
+                        pick(picker === t.id ? "" : t.id);
+                        query("");
+                      }}
+                    >
+                      {picker === t.id
+                        ? "Fechar busca"
+                        : "Vincular movimentação"}
+                    </button>
+                    {picker === t.id && (
+                      <>
+                        <input
+                          aria-label="Buscar despesa"
+                          placeholder="Buscar por descrição, conta ou valor"
+                          value={search}
+                          onChange={(ev) => query(ev.target.value)}
+                        />
+                        <div className="expenseChoices">
+                          {options.slice(0, 60).map((e) => (
+                            <button
+                              type="button"
+                              key={e.id}
+                              onClick={() => {
+                                patch(t.id, link(t, e));
+                                pick("");
+                              }}
+                            >
+                              {e.name} · {money(e.amount)} ·{" "}
+                              {e.date.split("-").reverse().join("/")} ·{" "}
+                              {e.label}
+                            </button>
+                          ))}
+                          {!options.length && (
+                            <small>Nenhuma despesa disponível.</small>
+                          )}
+                          {options.length > 60 && (
+                            <small>
+                              Refine a busca para ver outras despesas.
+                            </small>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
             <label>
               Valor da tarefa {i + 1} (R$, opcional)
               <input
@@ -279,10 +404,21 @@ export function GoalForm({
               ))}
           </section>
         )}
+        {changed && (
+          <p>
+            O valor da despesa substitui o valor previsto no progresso da
+            tarefa. Nenhum lançamento será criado. Ao desfazer o vínculo, o
+            valor sai do progresso.
+          </p>
+        )}
         {error && <span role="alert">{error}</span>}
         {!read && (
           <button disabled={busy} className="primary">
-            {busy ? "Salvando…" : "Salvar"}
+            {busy
+              ? "Salvando…"
+              : changed
+                ? "Confirmar vínculos e salvar"
+                : "Salvar"}
           </button>
         )}
       </form>

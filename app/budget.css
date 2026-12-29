@@ -112,3 +112,39 @@
     transition: none;
   }
 }
+.goalMatches > div,
+.taskExpense,
+.expenseChoices,
+.goalMatches article {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.goalMatches article,
+.expenseChoices button {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.goalMatches > div,
+.expenseChoices {
+  max-height: 260px;
+  overflow: auto;
+}
+.expenseChoices button {
+  white-space: normal;
+  text-align: left;
+  color: var(--ink);
+}
+.goalMatches header {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.taskExpense {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.taskExpense .link {
+  white-space: normal;
+}

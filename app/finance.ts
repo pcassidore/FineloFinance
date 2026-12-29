@@ -41,6 +41,9 @@ export type Entry = {
   competence?: string;
 };
 export type Task = {
+  bankExpense?: string;
+  cardExpense?: string;
+  actual?: number;
   amount?: number | null;
   id: string;
   name: string;
@@ -407,6 +410,9 @@ export async function loadData(preferred?: string) {
         id: t.id,
         name: t.name,
         due: t.deadline || "",
+        bankExpense: t.bank_expense || undefined,
+        cardExpense: t.card_expense || undefined,
+        actual: t.actual == null ? undefined : cents(t.actual),
         amount: t.planned == null ? null : cents(t.planned),
         completed: t.completed_on || "",
       })),
