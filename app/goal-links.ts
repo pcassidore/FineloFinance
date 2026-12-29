@@ -1,4 +1,4 @@
-import type { Data, Entry, Goal, Task } from "./finance";
+import type { Data, Entry, Goal, Task, TaskPayment } from "./finance";
 export type Expense = {
   id: string;
   kind: "bank" | "card";
@@ -9,17 +9,69 @@ export type Expense = {
   source?: string;
   project?: string;
 };
-export const linkedId = (t: Task) => t.bankExpense || t.cardExpense;
-export const contribution = (t: Task) =>
-  t.completed ? (linkedId(t) ? t.actual : t.amount) || 0 : 0;
-export function link(t: Task, e?: Expense): Task {
+// Older demo sessions stored one reference on the task.
+export function payments(t: Task): TaskPayment[] {
+  if (t.payments) return t.payments;
+  const id = t.bankExpense || t.cardExpense;
+  return id
+    ? [
+        {
+          id,
+          kind: t.bankExpense ? "bank" : "card",
+          amount: t.actual || 0,
+          date: t.completed || "",
+        },
+      ]
+    : [];
+}
+export const ids = (t: Task) => payments(t).map((p) => p.id);
+export function totalsFor(t: Task, available?: Map<string, number>) {
+  const all = payments(t);
+  const valid = all.filter(
+    (p) => !available || available.get(p.id) === p.amount,
+  );
+  const paid = all.length
+    ? valid.reduce((n, p) => n + p.amount, 0)
+    : (t.manual ?? (t.completed ? t.amount || 0 : 0));
+  const remaining = Math.max(0, (t.amount || 0) - paid);
+  const complete =
+    all.length || t.manual ? paid > 0 && !remaining : !!t.completed;
+  return { paid, remaining, complete, invalid: all.length - valid.length };
+}
+export const contribution = (t: Task) => totalsFor(t).paid;
+export function recalculate(t: Task, today: string) {
+  const all = payments(t);
+  if (!all.length && !t.manual) return t;
   return {
     ...t,
-    bankExpense: e?.kind === "bank" ? e.id : undefined,
-    cardExpense: e?.kind === "card" ? e.id : undefined,
-    actual: e?.amount,
-    completed: e?.date || "",
+    completed: totalsFor(t).complete
+      ? all
+          .map((p) => p.date)
+          .sort()
+          .at(-1) ||
+        t.completed ||
+        today
+      : "",
   };
+}
+export function link(t: Task, e?: Expense, remove?: string): Task {
+  const next = e
+    ? payments(t).slice()
+    : payments(t).filter((p) => remove && p.id !== remove);
+  if (e && !next.some((p) => p.id === e.id))
+    next.push({ id: e.id, kind: e.kind, amount: e.amount, date: e.date });
+  return recalculate(
+    {
+      ...t,
+      bankExpense: undefined,
+      cardExpense: undefined,
+      actual: undefined,
+      manual: undefined,
+      payments: next,
+      completed: "",
+    },
+    e?.date || "",
+  );
 }
 export function expenses(
   data: Data,
@@ -76,7 +128,14 @@ export function expenses(
       label:
         "Cartão · " +
         cards.get(l.card) +
-        (l.count > 1 ? " · Parcela " + l.position + "/" + l.count : ""),
+        (l.count > 1
+          ? " · Parcela " +
+            l.position +
+            "/" +
+            l.count +
+            " · Fatura " +
+            l.due.slice(0, 7).split("-").reverse().join("/")
+          : ""),
       source: l.source && "c:" + l.card + ":" + l.source,
     });
   }
@@ -118,7 +177,7 @@ export function reason(t: Task, e: Expense) {
   const similar =
     words.some((w) => b.split(" ").includes(w)) ||
     related.some(([x, y]) => x.test(a) && y.test(b));
-  const exact = t.amount === e.amount;
+  const exact = totalsFor(t).remaining === e.amount || t.amount === e.amount;
   return exact && similar
     ? "Descrição e valor"
     : exact
@@ -133,7 +192,7 @@ export function suggestions(
   items: Expense[],
   sources: Set<string>,
 ) {
-  const used = new Set(goals.flatMap((g) => g.tasks?.map(linkedId) || []));
+  const used = new Set(goals.flatMap((g) => g.tasks?.flatMap(ids) || []));
   const fresh = items.filter(
     (e) => e.source && sources.has(e.source) && !used.has(e.id),
   );
@@ -142,7 +201,7 @@ export function suggestions(
       g.owner && g.owner !== user
         ? []
         : (g.tasks || []).flatMap((task) => {
-            if (task.completed || linkedId(task)) return [];
+            if (totalsFor(task).complete) return [];
             return fresh
               .filter((e) => !e.project || e.project === g.id)
               .map((e) => ({ index, task, e, why: reason(task, e) }))

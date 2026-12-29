@@ -25,7 +25,7 @@ try {
  `)
  const dir='supabase/migrations/'
  const files=readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()
- assert.equal(files.length,25)
+ assert.equal(files.length,26)
  for(const file of files){
    if(file==='021_closing_boundary.sql'){
      await db.exec('begin')
@@ -247,7 +247,26 @@ try {
  await denied(attach({cardExpense:cardLine,actual:10000}).replace("'"+goal+"'","null").replace(moveId,crypto.randomUUID()),/unique|duplicate/)
  await sql(attach({previousExpense:cardLine}))
  await sql(attach({bankExpense:expense,actual:7500}))
+ const parts=(previousIds,payments,manual)=>attach({previousIds,payments,manual}).replace('"amount":5000','"amount":20000')
+ const deposit={kind:"bank",id:expense,amount:7500}
+ const inst={kind:"card",id:cardLine,amount:10000}
+ const finished=()=>value(`select completed_on is not null from project_milestones where id='${moveId}'`)
+ await sql(parts([expense],[deposit,inst]))
+ assert.equal(Number(await paid()),175)
+ assert.equal(await finished(),false)
+ await denied(parts([expense],[deposit]),/mudaram/)
+ await denied(parts([expense,cardLine],[inst,inst]),/unique|duplicate/)
+ const second=await value(`select id from installments where purchase_id='${purchase}' and id<>'${cardLine}' limit 1`)
+ await sql(parts([expense,cardLine],[deposit,inst,{...inst,id:second}]))
+ assert.equal(Number(await paid()),275)
+ assert.equal(await finished(),true)
+ await sql(parts([cardLine,expense,second],[deposit,inst]))
  await sql(`delete from transactions where id='${expense}'`)
+ assert.equal(Number(await paid()),100)
+ await sql(parts([cardLine],[],5055))
+ assert.equal(Number(await paid()),50.55)
+ assert.equal(await finished(),false)
+ await sql(parts([],[]))
  assert.equal(Number(await paid()),0)
  console.log('OK vínculos de conta, cartão, duplicidade, remoção e formulários desatualizados')
  const plan=await add('monthly_budgets','month_start,category_id,limit_amount',`'2027-02-01','${cat}',200`)

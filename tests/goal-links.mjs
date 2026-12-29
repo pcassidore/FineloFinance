@@ -5,6 +5,8 @@ import {
   link,
   contribution,
   reason,
+  totalsFor,
+  ids,
 } from "../app/goal-links.ts";
 import { isBillDebit } from "../app/reconciliation.ts";
 const task = { id: "t", name: "Comprar passagens", amount: 120000 };
@@ -82,3 +84,52 @@ assert.equal(
   0,
 );
 console.log("Sugestões, estornos, escopo, valores e desvinculação OK");
+const start = { ...task, amount: 30000 };
+const part = (id, amount) => ({
+  kind: "card",
+  id,
+  amount,
+  date: "2027-02-07",
+  name: "Loja",
+  source: id,
+});
+const first = link(start, part("A", 10000));
+const two = link(first, part("B", 10000));
+const three = link(two, part("C", 10000));
+assert.deepEqual(totalsFor(two), {
+  paid: 20000,
+  remaining: 10000,
+  complete: false,
+  invalid: 0,
+});
+assert.equal(totalsFor(three).complete, true);
+assert.equal(contribution(link(three, part("C", 10000))), 30000);
+assert.deepEqual(ids(link(three, undefined, "B")), ["A", "C"]);
+assert.deepEqual(
+  totalsFor(
+    three,
+    new Map([
+      ["A", 10000],
+      ["C", 10000],
+    ]),
+  ),
+  { paid: 20000, remaining: 10000, complete: false, invalid: 1 },
+);
+assert.equal(
+  suggestions([{ tasks: [two] }], "u", [part("C", 10000)], new Set(["C"]))
+    .length,
+  1,
+);
+assert.equal(contribution({ ...start, manual: 1234 }), 1234);
+assert.equal(
+  contribution({
+    ...start,
+    actual: 1234,
+    bankExpense: "old",
+    completed: "2026-10-02",
+  }),
+  1234,
+);
+console.log(
+  "Parcelas, pagamentos parciais, estorno isolado e vínculo anterior OK",
+);

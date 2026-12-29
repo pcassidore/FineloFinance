@@ -148,3 +148,27 @@
 .taskExpense .link {
   white-space: normal;
 }
+.taskFigures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
+  gap: 10px;
+}
+.taskFigures span {
+  font-size: 12px;
+  color: var(--dim);
+}
+.taskFigures b {
+  display: block;
+  font-size: 15px;
+  color: var(--ink);
+}
+.taskPart {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  min-width: 0;
+}
+.taskPart button {
+  justify-self: start;
+}

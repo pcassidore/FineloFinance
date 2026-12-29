@@ -92,13 +92,27 @@ const { chromium } = require("playwright"),
       const a = await sample();
       assert.equal(a.goals.at(-1).current, 125000);
       assert.equal(a.entries.length, 49);
-      assert.equal(a.goals.at(-1).tasks[0].bankExpense, a.entries[0].id);
+      assert.equal(a.goals.at(-1).tasks[0].payments[0].id, a.entries[0].id);
       await tab("Metas");
       await click("Teste viagem");
-      await click("Desvincular e reabrir tarefa");
+      await click("Desvincular pagamento");
       await click("Confirmar vínculos e salvar");
       await dlg.waitFor({ state: "hidden" });
       assert.equal((await sample()).goals.at(-1).current, 0);
+      await click("Teste viagem");
+      await dlg.getByLabel(/Valor da tarefa/).fill("254090");
+      await dlg.getByLabel(/Pago manualmente/).fill("10000");
+      await dlg.getByText("Pagamento parcial", { exact: true }).waitFor();
+      await click("Salvar");
+      await dlg.waitFor({ state: "hidden" });
+      assert.equal((await sample()).goals.at(-1).current, 10000);
+      await click("Teste viagem");
+      await click("Vincular movimentação");
+      await dlg.getByLabel("Buscar despesa").fill("Loja Teste");
+      await dlg.locator(".expenseChoices button").first().click();
+      await click("Confirmar vínculos e salvar");
+      await dlg.waitFor({ state: "hidden" });
+      assert.equal((await sample()).goals.at(-1).current, 125000);
       await tab("Cartões");
       await click("Importar fatura");
       await upload(
@@ -112,9 +126,23 @@ const { chromium } = require("playwright"),
       await click("Confirmar vínculos e salvar");
       await dlg.waitFor({ state: "hidden" });
       const b = await sample();
-      assert.equal(b.goals.at(-1).current, 129090);
-      assert.equal(b.goals.at(-1).tasks[0].cardExpense, b.lines[0].id);
+      assert.equal(b.goals.at(-1).current, 254090);
+      assert.equal(b.goals.at(-1).tasks[0].payments[1].id, b.lines[0].id);
       assert.equal(b.lines.length, 1);
+      assert.ok(b.goals.at(-1).tasks[0].completed);
+      await tab("Metas");
+      await click("Teste viagem");
+      await dlg
+        .getByRole("button", { name: "Desvincular pagamento" })
+        .first()
+        .click();
+      await dlg.getByText("Pagamento parcial", { exact: true }).waitFor();
+      await click("Confirmar vínculos e salvar");
+      await dlg.waitFor({ state: "hidden" });
+      const last = (await sample()).goals.at(-1);
+      assert.equal(last.current, 129090);
+      assert.equal(last.tasks[0].payments.length, 1);
+      assert.equal(last.tasks[0].completed, "");
       await check();
       console.log("Planejamento, metas e vínculos de conta e cartão OK", width);
       await p.close();

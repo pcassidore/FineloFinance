@@ -1,11 +1,5 @@
 "use client";
-import {
-  expenses,
-  suggestions,
-  linkedId,
-  contribution,
-  type Expense,
-} from "./goal-links";
+import { expenses, suggestions, totalsFor, type Expense } from "./goal-links";
 import { BudgetPanel } from "./budget-panel";
 import { transfers } from "./transfers";
 import { PeriodSwitch, YearTable } from "./year";
@@ -653,18 +647,16 @@ export default function Home() {
     : [];
   const available = new Map(choices.map((e) => [e.id, e.amount]));
   const displayGoals = data.goals.map((g) => {
-    const invalid =
-      g.tasks?.filter(
-        (t) =>
-          linkedId(t) &&
-          available.get(linkedId(t)!) !== t.actual &&
-          (!g.owner || g.owner === data.user),
-      ) || [];
-    return {
-      ...g,
-      current: g.current - invalid.reduce((s, t) => s + contribution(t), 0),
-      invalid: invalid.length,
-    };
+    const view = g.owner && g.owner !== data.user ? undefined : available;
+    let delta = 0,
+      invalid = 0;
+    const tasks = g.tasks?.map((t) => {
+      const balance = totalsFor(t, view);
+      invalid += balance.invalid;
+      delta += balance.paid - totalsFor(t).paid;
+      return { ...t, completed: balance.complete ? t.completed : "" };
+    });
+    return { ...g, tasks, current: g.current + delta, invalid };
   });
   const goals = (
     <section className="panel goals">

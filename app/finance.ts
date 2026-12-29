@@ -40,7 +40,15 @@ export type Entry = {
   due?: string;
   competence?: string;
 };
+export type TaskPayment = {
+  id: string;
+  kind: "bank" | "card";
+  amount: number;
+  date: string;
+};
 export type Task = {
+  payments?: TaskPayment[];
+  manual?: number;
   bankExpense?: string;
   cardExpense?: string;
   actual?: number;
@@ -293,6 +301,7 @@ export async function loadData(preferred?: string) {
     installments,
     limitEvents,
     budgets,
+    taskPayments,
   ] = await Promise.all(
     [
       "financial_accounts",
@@ -313,6 +322,7 @@ export async function loadData(preferred?: string) {
       "installments",
       "limit_history",
       "monthly_budgets",
+      "task_payments",
     ].map(rows),
   );
   const members = await db
@@ -406,16 +416,33 @@ export async function loadData(preferred?: string) {
     tasks: tasks
       .filter((t) => t.project_id === p.id)
       .sort((a, b) => a.created_at.localeCompare(b.created_at))
-      .map((t) => ({
-        id: t.id,
-        name: t.name,
-        due: t.deadline || "",
-        bankExpense: t.bank_expense || undefined,
-        cardExpense: t.card_expense || undefined,
-        actual: t.actual == null ? undefined : cents(t.actual),
-        amount: t.planned == null ? null : cents(t.planned),
-        completed: t.completed_on || "",
-      })),
+      .map((t) => {
+        const linked = taskPayments
+          .filter((p) => p.task_id === t.id)
+          .map((p) => ({
+            id: p.bank_expense || p.card_expense,
+            kind: p.bank_expense ? "bank" : "card",
+            date: p.paid_on,
+            amount: cents(p.actual),
+          }));
+        return {
+          payments: linked,
+          manual:
+            !linked.length &&
+            t.actual != null &&
+            (!t.completed_on || Number(t.actual) !== Number(t.planned))
+              ? cents(t.actual)
+              : undefined,
+          id: t.id,
+          name: t.name,
+          due: t.deadline || "",
+          bankExpense: t.bank_expense || undefined,
+          cardExpense: t.card_expense || undefined,
+          actual: t.actual == null ? undefined : cents(t.actual),
+          amount: t.planned == null ? null : cents(t.planned),
+          completed: t.completed_on || "",
+        };
+      }),
     target: cents(p.target),
     current:
       cents(progress.find((x) => x.id === p.id)?.reserved || 0) +

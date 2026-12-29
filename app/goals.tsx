@@ -1,4 +1,12 @@
-import { linkedId, link, contribution, type Expense } from "./goal-links";
+import {
+  payments,
+  ids,
+  totalsFor,
+  recalculate,
+  link,
+  contribution,
+  type Expense,
+} from "./goal-links";
 import { useRef, useState, useEffect, type FormEvent } from "react";
 import { client, dateKey, type Data, type Task } from "./finance";
 import { parseMoney } from "./statement";
@@ -38,13 +46,13 @@ export function GoalForm({
     [search, query] = useState("");
   const prior = (t: Task) => {
     const before = goal?.tasks?.find((x) => x.id === t.id);
-    return before && linkedId(before);
+    return before ? ids(before) : [];
   };
   const occupied = new Set([
     ...data.goals.flatMap((g, i) =>
-      i === index ? [] : g.tasks?.map(linkedId) || [],
+      i === index ? [] : g.tasks?.flatMap(ids) || [],
     ),
-    ...tasks.map(linkedId),
+    ...tasks.flatMap(ids),
   ]);
   const options = choices.filter(
     (e) =>
@@ -55,11 +63,11 @@ export function GoalForm({
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
-  const changed = tasks.some((t) => prior(t) !== linkedId(t));
-  const invalid = (t: Task) =>
-    !!linkedId(t) &&
-    !choices.some((e) => e.id === linkedId(t) && e.amount === t.actual);
-
+  const changed = tasks.some(
+    (t) => prior(t).sort().join() !== ids(t).sort().join(),
+  );
+  const available = new Map(choices.map((e) => [e.id, e.amount]));
+  const invalid = (t: Task) => totalsFor(t, available).invalid > 0;
   const [value, update] = useState(goal ? format(goal.target) : "");
   const [busy, save] = useState(false),
     [error, warn] = useState("");
@@ -68,16 +76,21 @@ export function GoalForm({
     ref.current?.showModal();
   }, []);
   function patch(id: string, changes: Partial<Task>) {
-    set(tasks.map((t) => (t.id === id ? { ...t, ...changes } : t)));
+    set(
+      tasks.map((t) =>
+        t.id === id ? recalculate({ ...t, ...changes }, dateKey()) : t,
+      ),
+    );
   }
+  const read = !!goal?.owner && goal.owner !== data.user;
   const reserved = (goal?.current || 0) - paidTasks(goal?.tasks || []);
-  const paid = paidTasks(tasks.filter((t) => readOnlyGoal() || !invalid(t))),
+  const paid = tasks.reduce(
+      (n, t) => n + totalsFor(t, read ? undefined : available).paid,
+      0,
+    ),
     progress = reserved + paid;
   const targetCents = Number(value.replace(/\D/g, ""));
-  function readOnlyGoal() {
-    return !!goal?.owner && goal.owner !== data.user;
-  }
-  const read = readOnlyGoal();
+
   async function submit(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault();
     if (read || busy) return;
@@ -119,7 +132,11 @@ export function GoalForm({
           title: name,
           amount: target / 100,
           due: deadline || null,
-          tasks: tasks.map((t) => ({ ...t, previousExpense: prior(t) })),
+          tasks: tasks.map((t) => ({
+            ...t,
+            previousIds: prior(t),
+            payments: payments(t),
+          })),
         });
         if (result.error)
           throw Error(
@@ -206,7 +223,13 @@ export function GoalForm({
         </div>
         <header>
           <strong>
-            Tarefas · {tasks.filter((t) => t.completed).length}/{tasks.length}
+            Tarefas ·{" "}
+            {
+              tasks.filter(
+                (t) => totalsFor(t, read ? undefined : available).complete,
+              ).length
+            }
+            /{tasks.length}
           </strong>
           {!read && (
             <button
@@ -220,77 +243,148 @@ export function GoalForm({
             </button>
           )}
         </header>
-        {tasks.map((t, i) => (
-          <section key={t.id} className="pricedTask">
-            <div className="taskLine">
-              <input
-                disabled={read || !!linkedId(t) || !!prior(t)}
-                type="checkbox"
-                aria-label={"Concluir tarefa " + (i + 1)}
-                checked={!!t.completed}
-                onChange={(e) =>
-                  patch(t.id, { completed: e.target.checked ? dateKey() : "" })
-                }
-              />
-              <input
-                disabled={read}
-                aria-label={"Tarefa " + (i + 1)}
-                placeholder="Descrição da tarefa"
-                maxLength={150}
-                required
-                value={t.name}
-                onChange={(e) => patch(t.id, { name: e.target.value })}
-              />
-              <input
-                disabled={read}
-                aria-label={"Prazo da tarefa " + (i + 1)}
-                type="date"
-                value={t.due || ""}
-                onChange={(e) => patch(t.id, { due: e.target.value })}
-              />
-              {!read && !linkedId(t) && !prior(t) && (
-                <button
-                  type="button"
-                  aria-label={"Remover tarefa " + (i + 1)}
-                  onClick={() => set(tasks.filter((x) => x.id !== t.id))}
-                >
-                  <Trash2 size={16} />
-                </button>
-              )}
-            </div>
-            {!read && (
+        {tasks.map((t, i) => {
+          const balance = totalsFor(t, read ? undefined : available);
+          const parts = payments(t);
+          return (
+            <section key={t.id} className="pricedTask">
+              <div className="taskLine">
+                <input
+                  disabled={
+                    read ||
+                    !!payments(t).length ||
+                    !!t.manual ||
+                    !!prior(t).length
+                  }
+                  type="checkbox"
+                  aria-label={"Concluir tarefa " + (i + 1)}
+                  checked={balance.complete}
+                  onChange={(e) =>
+                    patch(t.id, {
+                      completed: e.target.checked ? dateKey() : "",
+                    })
+                  }
+                />
+                <input
+                  disabled={read}
+                  aria-label={"Tarefa " + (i + 1)}
+                  placeholder="Descrição da tarefa"
+                  maxLength={150}
+                  required
+                  value={t.name}
+                  onChange={(e) => patch(t.id, { name: e.target.value })}
+                />
+                <input
+                  disabled={read}
+                  aria-label={"Prazo da tarefa " + (i + 1)}
+                  type="date"
+                  value={t.due || ""}
+                  onChange={(e) => patch(t.id, { due: e.target.value })}
+                />
+                {!read && !payments(t).length && !prior(t).length && (
+                  <button
+                    type="button"
+                    aria-label={"Remover tarefa " + (i + 1)}
+                    onClick={() => set(tasks.filter((x) => x.id !== t.id))}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+              </div>
               <div className="taskExpense">
-                {linkedId(t) ? (
+                <strong>
+                  {balance.complete
+                    ? "Concluída"
+                    : balance.paid
+                      ? "Pagamento parcial"
+                      : "Pendente"}
+                </strong>
+                <div className="taskFigures">
+                  <span>
+                    Previsto<b>{t.amount ? money(t.amount) : "Sem previsão"}</b>
+                  </span>
+                  <span>
+                    Pago<b>{money(balance.paid)}</b>
+                  </span>
+                  <span>
+                    Restante<b>{t.amount ? money(balance.remaining) : "—"}</b>
+                  </span>
+                </div>
+                {!!t.amount && (
                   <>
-                    <strong>
-                      {invalid(t)
-                        ? "Despesa alterada, estornada ou indisponível"
-                        : prior(t)
-                          ? "Despesa vinculada"
-                          : "Confirme o vínculo ao salvar"}
-                    </strong>
-                    {choices
-                      .filter((e) => e.id === linkedId(t))
-                      .map((e) => (
-                        <span key={e.id}>
-                          {e.name} · {money(e.amount)} · {e.label} ·{" "}
-                          {e.date.split("-").reverse().join("/")}
-                        </span>
-                      ))}
-                    <button
-                      className="link"
-                      type="button"
-                      onClick={() => patch(t.id, link(t))}
-                    >
-                      Desvincular e reabrir tarefa
-                    </button>
+                    <div className="planTrack">
+                      <div
+                        style={{
+                          width:
+                            Math.min(100, (balance.paid * 100) / t.amount) +
+                            "%",
+                        }}
+                      />
+                    </div>
+                    {balance.paid > t.amount && (
+                      <small>
+                        Acima do previsto · {money(balance.paid - t.amount)}
+                      </small>
+                    )}
                   </>
-                ) : prior(t) ? (
-                  <small>
-                    Salve para desfazer o vínculo e reabrir a tarefa.
-                  </small>
-                ) : (
+                )}
+                {parts.map((p) => {
+                  const item = choices.find(
+                    (e) => e.id === p.id && e.amount === p.amount,
+                  );
+                  return (
+                    <div key={p.id} className="taskPart">
+                      <strong>
+                        {item?.name ||
+                          (read
+                            ? "Pagamento"
+                            : "Revisar despesa alterada ou estornada")}
+                      </strong>
+                      <small>
+                        {item?.label ||
+                          (p.kind === "bank" ? "Conta" : "Cartão")}{" "}
+                        · {p.date.split("-").reverse().join("/")} ·{" "}
+                        {money(p.amount)}
+                      </small>
+                      {!read && (
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => patch(t.id, link(t, undefined, p.id))}
+                        >
+                          Desvincular pagamento
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {!read && (
                   <>
+                    {!parts.length && (
+                      <label>
+                        Pago manualmente {i + 1} (R$)
+                        <input
+                          placeholder="Total já pago"
+                          inputMode="numeric"
+                          value={t.manual ? format(t.manual) : ""}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => {
+                            const digits = e.target.value
+                              .replace(/\D/g, "")
+                              .replace(/^0+/, "");
+                            if (digits.length <= 14)
+                              patch(t.id, {
+                                manual: Number(digits) || undefined,
+                                completed: "",
+                              });
+                          }}
+                        />
+                        <small>
+                          Use o total acumulado se ainda não tiver extrato. Ao
+                          vincular, os lançamentos substituem o valor manual.
+                        </small>
+                      </label>
+                    )}
                     <button
                       className="link"
                       type="button"
@@ -301,7 +395,9 @@ export function GoalForm({
                     >
                       {picker === t.id
                         ? "Fechar busca"
-                        : "Vincular movimentação"}
+                        : parts.length
+                          ? "Adicionar pagamento ou parcela"
+                          : "Vincular movimentação"}
                     </button>
                     {picker === t.id && (
                       <>
@@ -340,36 +436,38 @@ export function GoalForm({
                   </>
                 )}
               </div>
-            )}
-            <label>
-              Valor da tarefa {i + 1} (R$, opcional)
-              <input
-                disabled={read}
-                inputMode="numeric"
-                placeholder="Sem valor"
-                value={t.amount ? format(t.amount) : ""}
-                onFocus={(e) => e.target.select()}
-                onChange={(e) => {
-                  const digits = e.target.value
-                    .replace(/\D/g, "")
-                    .replace(/^0+/, "");
-                  if (digits.length <= 14)
-                    patch(t.id, { amount: Number(digits) || null });
-                }}
-                onPaste={(e) => {
-                  e.preventDefault();
-                  try {
-                    const amount = parseMoney(e.clipboardData.getData("text"));
-                    if (amount <= 0) throw Error();
-                    patch(t.id, { amount });
-                  } catch {
-                    warn("Confira o valor da tarefa.");
-                  }
-                }}
-              />
-            </label>
-          </section>
-        ))}
+              <label>
+                Valor da tarefa {i + 1} (R$, opcional)
+                <input
+                  disabled={read}
+                  inputMode="numeric"
+                  placeholder="Sem valor"
+                  value={t.amount ? format(t.amount) : ""}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => {
+                    const digits = e.target.value
+                      .replace(/\D/g, "")
+                      .replace(/^0+/, "");
+                    if (digits.length <= 14)
+                      patch(t.id, { amount: Number(digits) || null });
+                  }}
+                  onPaste={(e) => {
+                    e.preventDefault();
+                    try {
+                      const amount = parseMoney(
+                        e.clipboardData.getData("text"),
+                      );
+                      if (amount <= 0) throw Error();
+                      patch(t.id, { amount });
+                    } catch {
+                      warn("Confira o valor da tarefa.");
+                    }
+                  }}
+                />
+              </label>
+            </section>
+          );
+        })}
         <div className="routeBox">
           <strong>
             Progresso financeiro · {money(progress)}{" "}
@@ -381,7 +479,7 @@ export function GoalForm({
           <small>
             Reservado · {money(reserved)}
             <br />
-            Tarefas concluídas · {money(paid)}
+            Pago em tarefas · {money(paid)}
           </small>
           <small>
             Conclua a tarefa quando pagar. Informe apenas valores que ainda não
@@ -406,9 +504,9 @@ export function GoalForm({
         )}
         {changed && (
           <p>
-            O valor da despesa substitui o valor previsto no progresso da
-            tarefa. Nenhum lançamento será criado. Ao desfazer o vínculo, o
-            valor sai do progresso.
+            Só os pagamentos vinculados entram na soma desta tarefa. Confirme
+            apenas as parcelas que deseja considerar pagas. Isso não cria novos
+            lançamentos.
           </p>
         )}
         {error && <span role="alert">{error}</span>}
